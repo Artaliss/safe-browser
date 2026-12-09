@@ -522,6 +522,12 @@ public class MainActivity extends Activity {
 
     private void select(WebView w) {
         if (web != null && web != w && allTabs().contains(web)) thumbs.put(web, snapshot(web));
+        // A tab a link opened closes on back only while the user moves along links and back. Picking some
+        // other tab turns both into ordinary kept tabs, where back leaves the app.
+        if (web != null && web != w && openedFrom.get(w) != web && openedFrom.get(web) != w) {
+            openedFrom.remove(web);
+            openedFrom.remove(w);
+        }
         web = w;
         frame.removeAllViews();
         frame.addView(w);
@@ -1600,11 +1606,15 @@ public class MainActivity extends Activity {
         if (!untouched.remove(tab)) return;
         ui.post(() -> {
             if (!allTabs().contains(tab)) return;
-            WebView back = openedFrom.get(tab);
-            boolean shown = tab == web;
-            closeTab(tab);
-            if (shown && back != null && allTabs().contains(back)) select(back);
+            closeToOpener(tab);
         });
+    }
+
+    // Closes a tab; if it was on screen, its opener comes back (selected first, so nothing in between counts as a tab switch).
+    private void closeToOpener(WebView tab) {
+        WebView back = openedFrom.get(tab);
+        if (tab == web && back != null && allTabs().contains(back)) select(back);
+        closeTab(tab);
     }
 
     // What a tab does once its page has finished loading.
@@ -1685,8 +1695,9 @@ public class MainActivity extends Activity {
             acts.add(() -> newTab(l, ensureGroup(web), false));
             names.add("เปิดในแท็บใหม่");
             acts.add(() -> {
-                WebView from = web;
-                openedFrom.put(newTab(l, groupOf(from), true), from);
+                WebView from = web, tab = newTab(l, groupOf(from), false);
+                openedFrom.put(tab, from); // before select, which would otherwise count this as a switch to another tab
+                select(tab);
             });
             names.add("คัดลอกลิงก์");
             acts.add(() -> copy(l));
@@ -2640,8 +2651,8 @@ public class MainActivity extends Activity {
         else if (switcher.getVisibility() == View.VISIBLE) hideSwitcher();
         else if (findBar.getVisibility() == View.VISIBLE) closeFind();
         else if (web.canGoBack()) web.goBack();
-        else if (allTabs().contains(openedFrom.get(web))) select(openedFrom.get(web)); // back to the tab whose link opened this one
-        else moveTaskToBack(true); // leave the app, tabs stay open
+        else if (allTabs().contains(openedFrom.get(web))) closeToOpener(web); // a tab a link just opened: close it, back to that link's page
+        else moveTaskToBack(true); // a kept tab: leave the app, tabs stay open
     }
 
     private void copy(String text) {
