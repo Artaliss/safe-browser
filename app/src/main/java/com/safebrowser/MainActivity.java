@@ -91,6 +91,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
@@ -210,7 +211,23 @@ public class MainActivity extends Activity {
     private boolean pullOk; // this touch started at the top of the page and of any scrolling box under the finger
     private int touchSeq;
     private AlertDialog redirectAsk;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    // WebViews that follow a link's hops out of sight before anything is shown (see openPopup and checkJump)
+    private final Map<WebView, Pending> pending = new HashMap<>();
+    // popup tabs the user has not touched yet; one that jumps to a blocked site gets closed
+    private final Set<WebView> untouched = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Map<WebView, String> tapped = new WeakHashMap<>(); // site of the link last tapped in each tab
     private WebChromeClient.CustomViewCallback customCallback;
+
+    private static class Pending {
+        WebView opener;
+        boolean popup; // true: becomes a tab; false: checks where a tab is being sent
+        final Set<String> sites = new HashSet<>(); // landing on one of these needs no question
+        String landed; // last page that actually loaded
+        int seq, hops;
+        boolean asking;
+        AlertDialog dialog;
+    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -1045,20 +1062,26 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame()) return false;
                 Uri to = req.getUrl();
+                Pending p = pending.get(view);
+                if (p != null) return !follow(view, p, to.toString(), req.isRedirect());
                 if (lensExactTab(view, to.toString())) return true;
                 if (!isWeb(to)) {
                     blocked("ลิงก์เปิดแอปอื่น (" + to.getScheme() + ":)");
+                    leaveIfUntouched(view);
                     return true;
                 }
                 // redirects are only stopped for sites on the user's blacklist
                 if (isUserBlocked(to.getHost())) {
                     blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(to.getHost()) + ")");
+                    leaveIfUntouched(view);
                     return true;
                 }
-                // a redirect, or a script jumping without a tap, to another site: let the user choose
-                String from = siteOf(view.getUrl());
-                if ((req.isRedirect() || !req.hasGesture()) && !from.isEmpty() && !from.equals(siteOf(to.toString()))) {
-                    askRedirect(view, to);
+                // a redirect, or a script jumping without a tap, to another site: follow it out of sight, then block or ask
+                String from = siteOf(view.getUrl()), site = siteOf(to.toString());
+                if (req.hasGesture() && !req.isRedirect()) tapped.put(view, site);
+                if ((req.isRedirect() || !req.hasGesture()) && !from.isEmpty() && !from.equals(site)
+                        && !(req.isRedirect() && site.equals(tapped.get(view)))) {
+                    checkJump(view, to.toString());
                     return true;
                 }
                 return false;
@@ -1066,6 +1089,15 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap icon) {
+                Pending p = pending.get(view);
+                if (p != null) {
+                    // a page committed (after any server redirects): check it too, and remember it as the landing
+                    if (!url.startsWith("about:") && follow(view, p, url, true)) {
+                        p.landed = url;
+                        requested.remove(view);
+                    }
+                    return;
+                }
                 if (lensExactTab(view, url)) {
                     view.stopLoading();
                     return;
@@ -1089,14 +1121,10 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                applyHidden(view, url);
-                if (view == web && !bar.hasFocus()) bar.setText(url);
-                addHistory(view.getTitle(), url);
-                refreshStripFor(view);
-                String host = Uri.parse(url).getHost();
-                // Google's own search overlays look like full-screen layers; leave its pages alone
-                if (!isGoogle(host)) view.evaluateJavascript(UNCOVER_AUTO, null);
-                if (host != null && (host.equals("youtube.com") || host.endsWith(".youtube.com"))) view.evaluateJavascript(SKIP_YT_ADS, null);
+                Pending p = pending.get(view);
+                if (p == null) pageDone(view, url);
+                // a loader page may still jump somewhere by script, so wait for a quiet moment before deciding
+                else if (!url.startsWith("about:")) settleLater(view, p, 1200);
             }
         });
 
@@ -1108,7 +1136,8 @@ public class MainActivity extends Activity {
 
             @Override
             public void onProgressChanged(WebView view, int p) {
-                if (view != web) return;
+                Pending pp = pending.get(view);
+                if (view != web && (pp == null || !pp.popup)) return; // a tapped popup loading out of sight shows here too
                 progress.setProgress(p);
                 progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
                 if (p == 100) pull.setRefreshing(false);
@@ -1151,13 +1180,18 @@ public class MainActivity extends Activity {
             }
         });
 
-        w.setDownloadListener((url, ua, disposition, mime, length) -> confirmDownload(url, ua, disposition, mime));
+        w.setDownloadListener((url, ua, disposition, mime, length) -> {
+            confirmDownload(url, ua, disposition, mime);
+            if (pending.containsKey(w)) discard(w); // a popup that was only a download has nothing left to show
+        });
         w.setFindListener((i, count, done) -> {
             if (done && w == web) findCount.setText(count == 0 ? "0/0" : (i + 1) + "/" + count);
         });
         registerForContextMenu(w);
         w.setOnTouchListener((v, e) -> {
+            if (pending.containsKey(w)) return true; // out of sight: touches that fall through to it go nowhere
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                untouched.remove(w);
                 // getScale() is view pixels per CSS pixel (density times zoom)
                 touchX = e.getX() / w.getScale();
                 touchY = e.getY() / w.getScale();
@@ -1173,37 +1207,188 @@ public class MainActivity extends Activity {
         return w;
     }
 
-    // Tapped popups load into a hidden probe WebView first, so we see the target URL before anything shows.
+    // Tapped popups load in a WebView kept out of sight and become a tab only once they settle on a site that
+    // is not blocked, so a loader page ("Wait a moment, loading...") that jumps to a blocked site never shows.
     private boolean openPopup(WebView opener, Message msg) {
-        WebView probe = new WebView(this);
-        probe.setWebViewClient(new WebViewClient() {
-            boolean done;
-
-            void take(String url) {
-                if (done || url == null || url.startsWith("about:")) return;
-                done = true;
-                probe.stopLoading();
-                probe.post(probe::destroy);
-                Uri u = Uri.parse(url);
-                if (!isWeb(u)) blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
-                else if (isUserBlocked(u.getHost())) blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(u.getHost()) + ")");
-                else openedFrom.put(newTab(url, groupOf(opener), true), opener);
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                take(req.getUrl().toString());
-                return true;
-            }
-
-            @Override
-            public void onPageStarted(WebView view, String url, Bitmap icon) {
-                take(url);
-            }
-        });
-        ((WebView.WebViewTransport) msg.obj).setWebView(probe);
+        WebView v = hidden(opener, true);
+        ((WebView.WebViewTransport) msg.obj).setWebView(v);
         msg.sendToTarget();
         return true;
+    }
+
+    // A tab is being sent to another site by a redirect or a script. Follow the hops out of sight first,
+    // so a chain that ends on a blocked site stops without a question.
+    private void checkJump(WebView tab, String url) {
+        if (redirectAsk != null && redirectAsk.isShowing()) return; // pages that keep firing jumps get one question
+        for (Pending p : pending.values()) if (!p.popup && p.opener == tab) return; // one check per tab at a time
+        WebView v = hidden(tab, false);
+        String site = tapped.get(tab);
+        if (site != null && !site.isEmpty()) pending.get(v).sites.add(site);
+        v.loadUrl(url);
+    }
+
+    // A full WebView attached behind the page and fully transparent, so loader scripts run as if it were on screen.
+    private WebView hidden(WebView opener, boolean popup) {
+        WebView v = createWebView();
+        Pending p = new Pending();
+        p.opener = opener;
+        p.popup = popup;
+        String site = siteOf(opener.getUrl());
+        if (!site.isEmpty()) p.sites.add(site);
+        pending.put(v, p);
+        v.setAlpha(0);
+        v.setFocusable(false);
+        v.setFocusableInTouchMode(false);
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        ((ViewGroup) findViewById(android.R.id.content)).addView(v, 0,
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        capLater(v, p, 3);
+        return v;
+    }
+
+    // One hop of a hidden WebView: anything blocked ends it; anything else may load and restarts the quiet wait.
+    private boolean follow(WebView v, Pending p, String url, boolean redirect) {
+        Uri u = Uri.parse(url);
+        if ("about".equals(u.getScheme())) return true;
+        String host = u.getHost();
+        if (!isWeb(u)) blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
+        else if (isUserBlocked(host)) blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
+        else if (isAd(host, adHosts)) blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
+        else {
+            // the link a popup opened with is the user's pick; where it bounces after that is not
+            String site = siteOf(url);
+            if (p.popup && p.hops == 0 && !redirect && !site.isEmpty()) p.sites.add(site);
+            p.hops++;
+            p.seq++;
+            return true;
+        }
+        drop(v);
+        return false;
+    }
+
+    private void settleLater(WebView v, Pending p, long ms) {
+        int seq = ++p.seq;
+        ui.postDelayed(() -> {
+            if (pending.get(v) == p && p.seq == seq && !p.asking) settle(v, p);
+        }, ms);
+    }
+
+    // Pages that never go quiet (endless loaders, slow networks) still get decided: open what loaded, or give up.
+    private void capLater(WebView v, Pending p, int tries) {
+        ui.postDelayed(() -> {
+            if (pending.get(v) != p || p.asking) return;
+            if (p.landed != null) settle(v, p);
+            else if (tries > 1) capLater(v, p, tries - 1);
+            else {
+                if (p.popup) toast("ลิงก์นี้โหลดไม่ขึ้น");
+                discard(v);
+            }
+        }, 5000);
+    }
+
+    // The hidden WebView went quiet: open it, or ask first when it ended up on a site nobody picked.
+    private void settle(WebView v, Pending p) {
+        String url = p.landed;
+        if (url == null) return; // nothing loaded yet; capLater decides
+        if (p.sites.contains(siteOf(url))) {
+            land(v, p);
+            return;
+        }
+        String host = Uri.parse(url).getHost();
+        if (host == null || (redirectAsk != null && redirectAsk.isShowing())) {
+            drop(v); // pages that keep firing jumps get one question
+            return;
+        }
+        p.asking = true;
+        p.dialog = redirectAsk = new AlertDialog.Builder(this)
+                .setTitle("ลิงก์นี้จะพาไป " + baseDomain(host))
+                .setMessage(url)
+                .setPositiveButton("ไป", (d, i) -> land(v, p))
+                .setNeutralButton("บล็อก", (d, i) -> {
+                    blockSite(host);
+                    drop(v);
+                })
+                .setNegativeButton("ไม่ไป", (d, i) -> drop(v))
+                .setOnCancelListener(d -> drop(v))
+                .show();
+    }
+
+    // "Go": a popup becomes a tab; a checked jump goes ahead in its tab, straight to where the hops ended.
+    private void land(WebView v, Pending p) {
+        if (pending.get(v) != p) return;
+        if (p.popup) {
+            pending.remove(v);
+            progress.setVisibility(View.GONE);
+            adoptTab(v, p.opener);
+            return;
+        }
+        String url = p.landed;
+        discard(v);
+        untouched.remove(p.opener);
+        if (allTabs().contains(p.opener)) p.opener.loadUrl(url);
+    }
+
+    // A popup that already loaded out of sight becomes a tab next to the one that opened it.
+    private void adoptTab(WebView w, WebView opener) {
+        if (w.getParent() != null) ((ViewGroup) w.getParent()).removeView(w);
+        w.setAlpha(1);
+        w.setFocusable(true);
+        w.setFocusableInTouchMode(true);
+        w.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        boolean live = allTabs().contains(opener);
+        Group g = live ? groupOf(opener) : null;
+        if (g != null) g.tabs.add(w);
+        else entries.add(w);
+        if (live) openedFrom.put(w, opener);
+        untouched.add(w);
+        select(w);
+        String url = w.getUrl();
+        if (w.getProgress() == 100 && url != null) pageDone(w, url);
+    }
+
+    private void discard(WebView v) {
+        Pending p = pending.remove(v);
+        if (p == null) return;
+        if (p.dialog != null && p.dialog.isShowing()) p.dialog.dismiss();
+        if (p.popup) progress.setVisibility(View.GONE);
+        requested.remove(v);
+        v.stopLoading();
+        // View.post never runs on a view that is not attached, so go through the main looper
+        ui.post(() -> {
+            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
+            v.destroy();
+        });
+    }
+
+    // A check that ends blocked or declined also closes the popup tab it came from, if nobody touched that tab.
+    private void drop(WebView v) {
+        Pending p = pending.get(v);
+        discard(v);
+        if (p != null && !p.popup) leaveIfUntouched(p.opener);
+    }
+
+    // A popup tab nobody touched that tries to leave for a blocked site was only a loader: close it, back to its opener.
+    private void leaveIfUntouched(WebView tab) {
+        if (!untouched.remove(tab)) return;
+        ui.post(() -> {
+            if (!allTabs().contains(tab)) return;
+            WebView back = openedFrom.get(tab);
+            boolean shown = tab == web;
+            closeTab(tab);
+            if (shown && back != null && allTabs().contains(back)) select(back);
+        });
+    }
+
+    // What a tab does once its page has finished loading.
+    private void pageDone(WebView view, String url) {
+        applyHidden(view, url);
+        if (view == web && !bar.hasFocus()) bar.setText(url);
+        addHistory(view.getTitle(), url);
+        refreshStripFor(view);
+        String host = Uri.parse(url).getHost();
+        // Google's own search overlays look like full-screen layers; leave its pages alone
+        if (!isGoogle(host)) view.evaluateJavascript(UNCOVER_AUTO, null);
+        if (host != null && (host.equals("youtube.com") || host.endsWith(".youtube.com"))) view.evaluateJavascript(SKIP_YT_ADS, null);
     }
 
     private void confirmDownload(String url, String ua, String disposition, String mime) {
@@ -1837,18 +2022,6 @@ public class MainActivity extends Activity {
                     .show();
         });
         d.show();
-    }
-
-    private void askRedirect(WebView view, Uri to) {
-        if (redirectAsk != null && redirectAsk.isShowing()) return; // pages that keep firing jumps get one question
-        String site = baseDomain(to.getHost());
-        redirectAsk = new AlertDialog.Builder(this)
-                .setTitle("ลิงก์นี้จะพาไป " + site)
-                .setMessage(to.toString())
-                .setPositiveButton("ไป", (d, i) -> view.loadUrl(to.toString()))
-                .setNeutralButton("บล็อก", (d, i) -> blockSite(to.getHost()))
-                .setNegativeButton("ไม่ไป", null)
-                .show();
     }
 
     private void saveBlocked() {
