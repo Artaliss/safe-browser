@@ -281,6 +281,8 @@ public class MainActivity extends Activity {
         findViewById(R.id.findclose).setOnClickListener(v -> closeFind());
 
         restoreTabs();
+        Bundle page = saved == null ? null : saved.getBundle("page"); // the tab on screen when Android killed the app
+        if (page != null && unloaded.containsKey(web)) pageState.put(web, page);
         if (saved == null) handleIntent(getIntent()); // recreate() would reopen the same link
         if (System.currentTimeMillis() - prefs.getLong("lastUpdateCheck", 0) > 6 * 3600_000L) checkUpdate(false);
     }
@@ -362,23 +364,49 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        inBackground = false;
+        if (web != null) wake(web); // blank if it was just restored, or its renderer died while the app was away
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
+        inBackground = true;
         JSONArray out = new JSONArray();
         try {
             for (Object e : entries) {
                 if (!(e instanceof Group)) {
-                    out.put(urlOf((WebView) e));
+                    out.put(savedTab((WebView) e));
                     continue;
                 }
                 Group g = (Group) e;
                 JSONArray urls = new JSONArray();
-                for (WebView w : g.tabs) urls.put(urlOf(w));
+                for (WebView w : g.tabs) urls.put(savedTab(w));
                 out.put(new JSONObject().put("n", g.name).put("c", g.color).put("u", urls));
             }
         } catch (JSONException ignored) {
         }
         prefs.edit().putString("tabs", out.toString()).putInt("tab", allTabs().indexOf(web)).apply();
+    }
+
+    // Android can kill the app while it sits in the background. Keeping the history of the tab on screen
+    // lets the return trip restore that page from cache instead of fetching it again.
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (web == null) return;
+        Bundle page = pageState.get(web); // set when its renderer died and it hasn't loaded since
+        if (page == null) {
+            page = new Bundle();
+            if (web.saveState(page) == null) return;
+        }
+        // a long history could push the bundle past Binder's 1 MB limit, and that crashes the app on its way out
+        android.os.Parcel p = android.os.Parcel.obtain();
+        p.writeBundle(page);
+        if (p.dataSize() < 100_000) out.putBundle("page", page);
+        p.recycle();
     }
 
     // ---- tabs & tab groups ----
@@ -398,12 +426,23 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private static String titleOf(WebView w) {
+    private String titleOf(WebView w) {
+        String[] lazy = unloaded.get(w);
+        if (lazy != null) return lazy[1].isEmpty() ? lazy[0] : lazy[1];
         return w.getTitle() == null || w.getTitle().isEmpty() ? String.valueOf(w.getUrl()) : w.getTitle();
     }
 
-    private static String urlOf(WebView w) {
+    private String urlOf(WebView w) {
+        String[] lazy = unloaded.get(w);
+        if (lazy != null) return lazy[0];
         return w.getUrl() == null ? HOME : w.getUrl();
+    }
+
+    // a tab as the saved tab list keeps it: [url, title]
+    private JSONArray savedTab(WebView w) {
+        String[] lazy = unloaded.get(w);
+        String title = lazy != null ? lazy[1] : w.getTitle();
+        return new JSONArray().put(urlOf(w)).put(title == null ? "" : title);
     }
 
     private static String groupTitle(Group g) {
@@ -418,24 +457,52 @@ public class MainActivity extends Activity {
         return GROUP_COLORS[used.size() % GROUP_COLORS.length];
     }
 
+    // Restored tabs that haven't been shown yet: WebView -> {url, title}. They stay blank until opened,
+    // so a cold start with dozens of tabs loads one page instead of all of them.
+    private final Map<WebView, String[]> unloaded = new HashMap<>();
+    // back history and scroll for an unloaded tab, kept when Android killed the app or the renderer under it
+    private final Map<WebView, Bundle> pageState = new HashMap<>();
+    // until onResume a tab that should wake waits, so a renderer Android just killed isn't refilled in the background
+    private boolean inBackground = true;
+
     private void restoreTabs() {
         JSONArray open = load("tabs");
         for (int i = 0; i < open.length(); i++) {
             JSONObject o = open.optJSONObject(i);
             if (o == null) {
-                newTab(open.optString(i), null, false);
+                restoreTab(open, i, null);
                 continue;
             }
             Group g = new Group(o.optInt("c", GROUP_COLORS[0]));
             g.name = o.optString("n");
             entries.add(g);
             JSONArray urls = o.optJSONArray("u");
-            for (int j = 0; urls != null && j < urls.length(); j++) newTab(urls.optString(j), g, false);
+            for (int j = 0; urls != null && j < urls.length(); j++) restoreTab(urls, j, g);
             if (g.tabs.isEmpty()) entries.remove(g);
         }
         List<WebView> all = allTabs();
         if (all.isEmpty()) newTab(HOME);
         else select(all.get(Math.max(0, Math.min(prefs.getInt("tab", 0), all.size() - 1))));
+    }
+
+    // a saved tab is [url, title]; versions before this one saved only the url
+    private void restoreTab(JSONArray list, int i, Group g) {
+        JSONArray t = list.optJSONArray(i);
+        WebView w = createWebView();
+        unloaded.put(w, new String[]{t != null ? t.optString(0) : list.optString(i), t != null ? t.optString(1) : ""});
+        if (g != null) g.tabs.add(w);
+        else entries.add(w);
+    }
+
+    // Loads a restored tab the first time it's shown. Like Chrome's session restore it takes the cached copy
+    // when there is one; onPageFinished puts the cache mode back to normal.
+    private void wake(WebView w) {
+        if (inBackground) return;
+        String[] t = unloaded.remove(w);
+        if (t == null) return;
+        w.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        Bundle state = pageState.remove(w);
+        if (state == null || w.restoreState(state) == null) w.loadUrl(t[0]);
     }
 
     private WebView newTab(String url) {
@@ -458,7 +525,8 @@ public class MainActivity extends Activity {
         frame.removeAllViews();
         frame.addView(w);
         bar.clearFocus();
-        bar.setText(w.getUrl());
+        bar.setText(unloaded.containsKey(w) ? urlOf(w) : w.getUrl());
+        wake(w);
         progress.setVisibility(View.GONE);
         pull.setRefreshing(false);
         closeFind();
@@ -475,6 +543,8 @@ public class MainActivity extends Activity {
             if (g.tabs.isEmpty()) entries.remove(g);
         } else entries.remove(w);
         thumbs.remove(w);
+        unloaded.remove(w);
+        pageState.remove(w);
         lensExact.remove(w);
         requested.remove(w);
         openedFrom.remove(w);
@@ -505,10 +575,53 @@ public class MainActivity extends Activity {
         }
         entries.clear();
         thumbs.clear();
+        unloaded.clear();
+        pageState.clear();
         selected.clear();
         web = null;
         newTab(HOME);
         hideSwitcher();
+    }
+
+    // All tabs share one renderer process. When Android kills it (often while the app is in the background)
+    // every WebView that used it is dead, and leaving that unhandled makes WebView kill the whole app, which
+    // then cold-starts. Each dead tab gets a fresh WebView in the same place instead; only the tab on screen
+    // loads again (back history and scroll kept), the others wait until opened, like restored tabs.
+    private void rebuildTab(WebView dead, boolean crashed) {
+        frame.removeView(dead);
+        if (!allTabs().contains(dead)) { // not a tab, or already closed
+            dead.destroy();
+            return;
+        }
+        WebView fresh = createWebView();
+        String[] lazy = unloaded.remove(dead);
+        unloaded.put(fresh, lazy != null ? lazy : new String[]{urlOf(dead), dead.getTitle() == null ? "" : dead.getTitle()});
+        Bundle state = pageState.remove(dead);
+        if (state == null) {
+            state = new Bundle();
+            if (dead.saveState(state) == null) state = null; // the history lives outside the renderer, so it survives
+        }
+        if (state != null) pageState.put(fresh, state);
+        Group g = groupOf(dead);
+        if (g != null) g.tabs.set(g.tabs.indexOf(dead), fresh);
+        else entries.set(entries.indexOf(dead), fresh);
+        int s = selected.indexOf(dead);
+        if (s >= 0) selected.set(s, fresh);
+        if (thumbs.containsKey(dead)) thumbs.put(fresh, thumbs.remove(dead));
+        if (openedFrom.containsKey(dead)) openedFrom.put(fresh, openedFrom.remove(dead));
+        for (Map.Entry<WebView, WebView> e : openedFrom.entrySet()) if (e.getValue() == dead) e.setValue(fresh);
+        requested.remove(dead);
+        lensExact.remove(dead);
+        boolean current = dead == web;
+        if (current) exitFullscreen();
+        dead.destroy();
+        if (!current) {
+            updateTabUi();
+            return;
+        }
+        web = null;
+        select(fresh);
+        if (crashed) toast("หน้าเว็บนี้ค้างจนปิดไป เลยโหลดให้ใหม่");
     }
 
     // Groups the dragged entry with the one it was dropped on.
@@ -795,6 +908,24 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    // a tab that hasn't loaded since the app started has no snapshot, so its card shows the site name
+    private Bitmap thumbOf(WebView w) {
+        Bitmap b = thumbs.get(w);
+        if (b != null || !unloaded.containsKey(w)) return b;
+        String host = Uri.parse(urlOf(w)).getHost();
+        String name = host == null ? urlOf(w) : host.replaceFirst("^www\\.", "");
+        b = Bitmap.createBitmap(300, 400, Bitmap.Config.RGB_565);
+        Canvas c = new Canvas(b);
+        c.drawColor(dark ? 0xFF3C4043 : 0xFFF1F3F4);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(dark ? 0xFFE8EAED : 0xFF5F6368);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(28);
+        p.setTextSize(Math.min(28, 28 * 270 / Math.max(1, p.measureText(name)))); // long names shrink to fit
+        c.drawText(name, 150, 200 - (p.ascent() + p.descent()) / 2, p);
+        return b;
+    }
+
     private GradientDrawable box(int fill, int stroke, float strokeDp, float radiusDp) {
         float d = getResources().getDisplayMetrics().density;
         GradientDrawable g = new GradientDrawable();
@@ -832,7 +963,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 4; i++) {
                 ImageView m = v.findViewById(ids[i]);
                 boolean has = i < ts.size() && !(i == 3 && ts.size() > 4);
-                m.setImageBitmap(has ? thumbs.get(ts.get(i)) : null);
+                m.setImageBitmap(has ? thumbOf(ts.get(i)) : null);
                 m.setBackground(i < ts.size() ? box(tile, 0, 0, 8) : null);
             }
             // like Chrome: past four tabs the last tile shows how many more there are
@@ -842,7 +973,7 @@ public class MainActivity extends Activity {
         } else {
             WebView w = (WebView) entry;
             title.setText(titleOf(w));
-            thumb.setImageBitmap(thumbs.get(w));
+            thumb.setImageBitmap(thumbOf(w));
             thumb.setContentDescription(titleOf(w));
         }
         boolean picking = selecting && !inSheet;
@@ -1092,7 +1223,8 @@ public class MainActivity extends Activity {
                 Pending p = pending.get(view);
                 if (p != null) {
                     // a page committed (after any server redirects): check it too, and remember it as the landing
-                    if (!url.startsWith("about:") && follow(view, p, url, true)) {
+                    // with no hop seen before it, the first page is the link itself, so it counts as the user's pick
+                    if (!url.startsWith("about:") && follow(view, p, url, p.hops > 0)) {
                         p.landed = url;
                         requested.remove(view);
                     }
@@ -1121,10 +1253,19 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // a restored tab's first page may have come from cache
                 Pending p = pending.get(view);
                 if (p == null) pageDone(view, url);
                 // a loader page may still jump somewhere by script, so wait for a quiet moment before deciding
                 else if (!url.startsWith("about:")) settleLater(view, p, 1200);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                // all WebViews share one renderer, so popups still loading out of sight die with it: just drop them
+                if (pending.containsKey(view)) discard(view);
+                else rebuildTab(view, detail.didCrash());
+                return true; // false would take the whole app down with the renderer
             }
         });
 
