@@ -1,5 +1,6 @@
 package com.safebrowser;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
@@ -862,6 +863,7 @@ public class MainActivity extends Activity {
             if (groupGrid.getAdapter() != null) groupGrid.getAdapter().notifyDataSetChanged();
         }
         refreshStrip();
+        if (web != barsTab) showBarsFor(web);
     }
 
     private void refreshStripFor(WebView view) {
@@ -896,6 +898,90 @@ public class MainActivity extends Activity {
             t.setOnClickListener(v -> select(w));
             groupStrip.addView(t, new LinearLayout.LayoutParams(Math.round(44 * d), ViewGroup.LayoutParams.MATCH_PARENT));
         }
+    }
+
+    // ---- top bar and group bar fold away while reading ----
+
+    private static final int BARS_MS = 200;
+    private View topBar;
+    private WebView barsTab; // tab the bars were last set for; a different tab brings them back
+    private float barsShown = 1, barsTarget = 1; // 1 = in place, 0 = folded off screen
+    private ValueAnimator barsAnim;
+    private int scrollRun; // pixels scrolled in one direction so far, down positive, up negative
+    private long barsQuietUntil; // uptimeMillis; scroll events before this are ignored
+
+    // Only window scrolling counts. Sites that scroll inside a div keep getScrollY() at 0, so the bars stay on those.
+    private void onPageScroll(WebView w, int y, int oldY) {
+        int dy = y - oldY;
+        if (w != web || dy == 0 || customView != null || bar.hasFocus()) return;
+        // folding resizes the page, and at its bottom WebView then pulls the scroll back up; that isn't the reader
+        if (android.os.SystemClock.uptimeMillis() < barsQuietUntil) {
+            scrollRun = 0;
+            return;
+        }
+        int screen = getResources().getDisplayMetrics().heightPixels;
+        // near the top means within half a screen; the gap to the one-screen fold line is wider than
+        // that pull-back, so the bars can't bounce at the end of a short page
+        if (y < screen / 2) {
+            showBars();
+            return;
+        }
+        if (dy < 0 && !w.canScrollVertically(1)) return; // moved up but still at the very bottom: a resize did that, not the reader
+        if ((dy > 0) != (scrollRun > 0)) scrollRun = 0;
+        scrollRun += dy;
+        float d = getResources().getDisplayMetrics().density;
+        if (scrollRun > 16 * d && y > screen) hideBars(); // about one screen down
+        else if (scrollRun < -48 * d) showBars(); // a small nudge back to re-read a line keeps them folded
+    }
+
+    // A fling back to the top during the quiet spell leaves no scroll event to act on, so look once more after it.
+    private void showBarsIfNearTop() {
+        if (web != null && web.getScrollY() < getResources().getDisplayMetrics().heightPixels / 2) showBars();
+    }
+
+    private void showBarsFor(WebView tab) {
+        barsTab = tab;
+        showBars();
+    }
+
+    private void showBars() {
+        moveBars(1);
+    }
+
+    private void hideBars() {
+        moveBars(0);
+    }
+
+    // Animates the bars' margins, so the page takes the freed space a little each frame and nothing jumps at the end.
+    private void moveBars(float to) {
+        if (barsTarget == to) return;
+        barsTarget = to;
+        if (barsAnim != null) barsAnim.cancel();
+        barsAnim = ValueAnimator.ofFloat(barsShown, to);
+        barsAnim.setDuration(Math.round(BARS_MS * Math.abs(to - barsShown)));
+        barsAnim.addUpdateListener(a -> placeBars((float) a.getAnimatedValue()));
+        barsAnim.start();
+        long quiet = barsAnim.getDuration() + 150;
+        barsQuietUntil = android.os.SystemClock.uptimeMillis() + quiet;
+        scrollRun = 0;
+        if (to == 0) frame.postDelayed(this::showBarsIfNearTop, quiet + 20);
+    }
+
+    private void placeBars(float shown) {
+        barsShown = shown;
+        if (topBar == null) topBar = findViewById(R.id.topbar);
+        setMargins(topBar, -Math.round((1 - shown) * topBar.getHeight()), 0);
+        // the group bar's height is fixed in main.xml and known while it is gone, so a tab that joins a group stays folded
+        int groupH = groupBar.getLayoutParams().height > 0 ? groupBar.getLayoutParams().height : groupBar.getHeight();
+        setMargins(groupBar, 0, -Math.round((1 - shown) * groupH));
+    }
+
+    private static void setMargins(View v, int top, int bottom) {
+        ViewGroup.MarginLayoutParams p = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+        if (p.topMargin == top && p.bottomMargin == bottom) return;
+        p.topMargin = top;
+        p.bottomMargin = bottom;
+        v.setLayoutParams(p);
     }
 
     private static Bitmap snapshot(WebView w) {
@@ -1345,6 +1431,7 @@ public class MainActivity extends Activity {
             }
             return false;
         });
+        w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> onPageScroll(w, y, oldY));
         return w;
     }
 
