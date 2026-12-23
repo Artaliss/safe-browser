@@ -4,34 +4,23 @@
     <issue
         id="ApplySharedPref"
         message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="            tabPrefs.edit().putString(&quot;tabs&quot;, prefs.getString(&quot;tabs&quot;, &quot;[]&quot;)).putInt(&quot;tab&quot;, prefs.getInt(&quot;tab&quot;, 0)).commit();"
-        errorLine2="                                                                                                                   ~~~~~~~~">
+        errorLine1="            tabs.tabPrefs.edit().putString(&quot;tabs&quot;, prefs.getString(&quot;tabs&quot;, &quot;[]&quot;)).putInt(&quot;tab&quot;, prefs.getInt(&quot;tab&quot;, 0)).commit();"
+        errorLine2="                                                                                                                        ~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="432"
-            column="116"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `toUpperCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="            t.setText(name.isEmpty() ? &quot;?&quot; : name.substring(0, 1).toUpperCase());"
-        errorLine2="                                                                  ~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1557"
-            column="67"/>
+            line="120"
+            column="121"/>
     </issue>
 
     <issue
         id="DefaultLocale"
         message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="                if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);"
-        errorLine2="                                                  ~~~~~~~~~~~">
+        errorLine1="        if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);"
+        errorLine2="                                          ~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2212"
-            column="51"/>
+            file="src/main/java/com/safebrowser/Blocker.java"
+            line="88"
+            column="43"/>
     </issue>
 
     <issue
@@ -40,63 +29,30 @@
         errorLine1="        Integer n = seen == null ? null : seen.get(host.toLowerCase());"
         errorLine2="                                                        ~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3735"
+            file="src/main/java/com/safebrowser/Blocker.java"
+            line="132"
             column="57"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `toUpperCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
+        errorLine1="            t.setText(name.isEmpty() ? &quot;?&quot; : name.substring(0, 1).toUpperCase());"
+        errorLine2="                                                                  ~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/GroupStrip.java"
+            line="90"
+            column="67"/>
     </issue>
 
     <issue
         id="RequiresFeature"
         message="`addDocumentStartJavaScript` should only be called if the feature `DOCUMENT_START_SCRIPT` is present; to check call `androidx.webkit.WebViewFeature#isFeatureSupported`"
-        errorLine1="        if (docStart) WebViewCompat.addDocumentStartJavaScript(w, startScript, Collections.singleton(&quot;*&quot;));"
-        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="        if (act.docStart) WebViewCompat.addDocumentStartJavaScript(w, act.startScript, Collections.singleton(&quot;*&quot;));"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2109"
-            column="23"/>
-    </issue>
-
-    <issue
-        id="RestrictedApi"
-        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
-        errorLine1="        docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);"
-        errorLine2="                                                                    ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="426"
-            column="69"/>
-    </issue>
-
-    <issue
-        id="RestrictedApi"
-        message="WebViewCompat.addDocumentStartJavaScript can only be called from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
-        errorLine1="        if (docStart) WebViewCompat.addDocumentStartJavaScript(w, startScript, Collections.singleton(&quot;*&quot;));"
-        errorLine2="                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2109"
-            column="37"/>
-    </issue>
-
-    <issue
-        id="RestrictedApi"
-        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
-        errorLine1="        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))"
-        errorLine2="                                                             ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2339"
-            column="62"/>
-    </issue>
-
-    <issue
-        id="RestrictedApi"
-        message="WebViewCompat.addDocumentStartJavaScript can only be called from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
-        errorLine1="            WebViewCompat.addDocumentStartJavaScript(w, FINGER_START, Collections.singleton(&quot;*&quot;));"
-        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2340"
+            file="src/main/java/com/safebrowser/WebViews.java"
+            line="28"
             column="27"/>
     </issue>
 
@@ -106,9 +62,53 @@
         errorLine1="        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;"
         errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2631"
+            file="src/main/java/com/safebrowser/Fingers.java"
+            line="81"
             column="63"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="        docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);"
+        errorLine2="                                                                    ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/MainActivity.java"
+            line="114"
+            column="69"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="WebViewCompat.addDocumentStartJavaScript can only be called from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="        if (act.docStart) WebViewCompat.addDocumentStartJavaScript(w, act.startScript, Collections.singleton(&quot;*&quot;));"
+        errorLine2="                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/WebViews.java"
+            line="28"
+            column="41"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))"
+        errorLine2="                                                             ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/WebViews.java"
+            line="60"
+            column="62"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="WebViewCompat.addDocumentStartJavaScript can only be called from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="            WebViewCompat.addDocumentStartJavaScript(w, act.scripts.fingerStart, Collections.singleton(&quot;*&quot;));"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/WebViews.java"
+            line="61"
+            column="27"/>
     </issue>
 
     <issue
@@ -117,8 +117,8 @@
         errorLine1="        s.setJavaScriptEnabled(true);"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2111"
+            file="src/main/java/com/safebrowser/WebViews.java"
+            line="30"
             column="9"/>
     </issue>
 
@@ -128,8 +128,8 @@
         errorLine1="                    notifyDataSetChanged(); // a day heading may go with the card"
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3872"
+            file="src/main/java/com/safebrowser/Library.java"
+            line="135"
             column="21"/>
     </issue>
 
@@ -213,45 +213,45 @@
     <issue
         id="ViewConstructor"
         message="Custom view `CropView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
-        errorLine1="    static class CropView extends View {"
-        errorLine2="                 ~~~~~~~~">
+        errorLine1="class CropView extends View {"
+        errorLine2="      ~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3197"
-            column="18"/>
+            file="src/main/java/com/safebrowser/CropView.java"
+            line="13"
+            column="7"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `CropView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    public boolean onTouchEvent(MotionEvent e) {"
+        errorLine2="                   ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/CropView.java"
+            line="62"
+            column="20"/>
     </issue>
 
     <issue
         id="ClickableViewAccessibility"
         message="Custom view ``WebView`` has `setOnTouchListener` called on it but does not override `performClick`"
-        errorLine1="        w.setOnTouchListener((v, e) -> {"
-        errorLine2="        ^">
+        errorLine1="        w.setOnTouchListener((v, e) -> act.fingers.onTouch(w, e));"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2341"
+            file="src/main/java/com/safebrowser/WebViews.java"
+            line="62"
             column="9"/>
     </issue>
 
     <issue
         id="ClickableViewAccessibility"
         message="`onTouch` lambda should call `View#performClick` when a click is detected"
-        errorLine1="        w.setOnTouchListener((v, e) -> {"
-        errorLine2="                             ^">
+        errorLine1="        w.setOnTouchListener((v, e) -> act.fingers.onTouch(w, e));"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2341"
+            file="src/main/java/com/safebrowser/WebViews.java"
+            line="62"
             column="30"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
-        message="Custom view `CropView` overrides `onTouchEvent` but not `performClick`"
-        errorLine1="        public boolean onTouchEvent(MotionEvent e) {"
-        errorLine2="                       ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3246"
-            column="24"/>
     </issue>
 
     <issue
@@ -312,45 +312,23 @@
     <issue
         id="SetTextI18n"
         message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                more.setText(&quot;+&quot; + (ts.size() - 3));"
-        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="                ((TextView) card.getChildAt(1)).setText((v.time == 0 ? &quot;&quot; : timeFmt.format(new java.util.Date(v.time)) + &quot;  ·  &quot;) + (host == null ? v.url : host));"
+        errorLine2="                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1843"
-            column="30"/>
+            file="src/main/java/com/safebrowser/Library.java"
+            line="160"
+            column="57"/>
     </issue>
 
     <issue
         id="SetTextI18n"
         message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="                ((TextView) card.getChildAt(1)).setText((v.time == 0 ? &quot;&quot; : timeFmt.format(new java.util.Date(v.time)) + &quot;  ·  &quot;) + (host == null ? v.url : host));"
-        errorLine2="                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="                more.setText(&quot;+&quot; + (ts.size() - 3));"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3897"
-            column="57"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ค้นหาด้วย Google หรือพิมพ์ URL&quot;, should use `@string` resource"
-        errorLine1="                android:hint=&quot;ค้นหาด้วย Google หรือพิมพ์ URL&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="23"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;แท็บทั้งหมด&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;แท็บทั้งหมด&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="34"
-            column="17"/>
+            file="src/main/java/com/safebrowser/Switcher.java"
+            line="430"
+            column="30"/>
     </issue>
 
     <issue
@@ -361,17 +339,6 @@
         <location
             file="src/main/res/layout/main.xml"
             line="35"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;เมนู&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;เมนู&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="42"
             column="17"/>
     </issue>
 
@@ -388,45 +355,12 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;ค้นหาในหน้านี้&quot;, should use `@string` resource"
-        errorLine1="                android:hint=&quot;ค้นหาในหน้านี้&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="60"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ก่อนหน้า&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ก่อนหน้า&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="75"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;▲&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;▲&quot; />"
         errorLine2="                ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/main.xml"
             line="76"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ถัดไป&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ถัดไป&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="83"
             column="17"/>
     </issue>
 
@@ -443,34 +377,12 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;ปิดการค้นหา&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ปิดการค้นหา&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="91"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;✕&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;✕&quot; />"
         errorLine2="                ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/main.xml"
             line="92"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ดูแท็บในกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ดูแท็บในกลุ่ม&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="126"
             column="17"/>
     </issue>
 
@@ -487,45 +399,12 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;แท็บใหม่ในกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;แท็บใหม่ในกลุ่ม&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="147"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;＋&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;＋&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/main.xml"
             line="149"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;จัดกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                android:text=&quot;จัดกลุ่ม&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="181"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;แท็บใหม่&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;แท็บใหม่&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="189"
             column="17"/>
     </issue>
 
@@ -542,17 +421,6 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;เมนูแท็บ&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;เมนูแท็บ&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="198"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;⋮&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;⋮&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~">
@@ -560,28 +428,6 @@
             file="src/main/res/layout/main.xml"
             line="199"
             column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;สีของกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:contentDescription=&quot;สีของกลุ่ม&quot; />"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="236"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;แท็บใหม่ในกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:contentDescription=&quot;แท็บใหม่ในกลุ่ม&quot;"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="251"
-            column="21"/>
     </issue>
 
     <issue
@@ -597,17 +443,6 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;เมนูกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:contentDescription=&quot;เมนูกลุ่ม&quot;"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="260"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;⋮&quot;, should use `@string` resource"
         errorLine1="                    android:text=&quot;⋮&quot;"
         errorLine2="                    ~~~~~~~~~~~~~~~~">
@@ -615,28 +450,6 @@
             file="src/main/res/layout/main.xml"
             line="262"
             column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ลากมาตรงนี้เพื่อเอาออกจากกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:text=&quot;ลากมาตรงนี้เพื่อเอาออกจากกลุ่ม&quot;"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="282"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ปิด&quot;, should use `@string` resource"
-        errorLine1="            android:contentDescription=&quot;ปิด&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/tab_card.xml"
-            line="33"
-            column="13"/>
     </issue>
 
     <issue

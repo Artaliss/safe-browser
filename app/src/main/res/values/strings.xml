@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app says, in Thai. One section per part of the app: a new feature adds its strings to its own
+     section (or a new one), so changes made side by side touch different lines. -->
+<resources>
+
+    <!-- Words more than one screen uses -->
+    <string name="cancel">ยกเลิก</string>
+    <string name="block">บล็อก</string>
+    <string name="close">ปิด</string>
+    <string name="blocked_title">เว็บที่บล็อกไว้</string>
+    <string name="ok">ตกลง</string>
+    <string name="download">ดาวน์โหลด</string>
+    <string name="blocked_user_site">เว็บที่คุณบล็อกไว้ (%1$s)</string>
+    <string name="blocked_app_link">ลิงก์เปิดแอปอื่น (%1$s:)</string>
+    <string name="image_search">ค้นหาด้วยรูป</string>
+    <string name="history">ประวัติ</string>
+    <string name="bookmarks">บุ๊กมาร์ก</string>
+    <string name="add_to_group">เพิ่มแท็บลงในกลุ่ม</string>
+    <string name="new_tab">แท็บใหม่</string>
+    <string name="group_tab_count">%1$s แท็บ</string>
+    <string name="group_color">สีของกลุ่ม</string>
+
+    <!-- Buttons and hints on the main screen (main.xml): address bar, find bar, switcher, group bar -->
+    <string name="bar_hint">ค้นหาด้วย Google หรือพิมพ์ URL</string>
+    <string name="all_tabs">แท็บทั้งหมด</string>
+    <string name="menu">เมนู</string>
+    <string name="find_hint">ค้นหาในหน้านี้</string>
+    <string name="find_previous">ก่อนหน้า</string>
+    <string name="find_next">ถัดไป</string>
+    <string name="find_close">ปิดการค้นหา</string>
+    <string name="strip_open_group">ดูแท็บในกลุ่ม</string>
+    <string name="new_tab_in_group">แท็บใหม่ในกลุ่ม</string>
+    <string name="select_group">จัดกลุ่ม</string>
+    <string name="tabs_menu">เมนูแท็บ</string>
+    <string name="group_menu">เมนูกลุ่ม</string>
+    <string name="remove_zone">ลากมาตรงนี้เพื่อเอาออกจากกลุ่ม</string>
+
+    <!-- Tabs, groups and the tab switcher -->
+    <string name="group_dropped">รวมเป็นกลุ่มแล้ว แตะการ์ดกลุ่มเพื่อตั้งชื่อ</string>
+    <string name="tab_count_title">แท็บ %1$s</string>
+    <string name="selected_count">เลือกแล้ว %1$s</string>
+    <string name="group_close">ปิดกลุ่ม</string>
+    <string name="group_ungroup">ยกเลิกการจัดกลุ่ม</string>
+    <string name="group_recolor">เปลี่ยนสี</string>
+    <string name="group_rename">เปลี่ยนชื่อกลุ่ม</string>
+    <string name="close_all">ปิดแท็บทั้งหมด</string>
+    <string name="select_hint">แตะเลือกแท็บที่จะรวมกลุ่ม แล้วกด \"จัดกลุ่ม\" ด้านบน</string>
+    <string name="select_title">จัดกลุ่มแท็บ</string>
+    <string name="select_cancel">ยกเลิกการเลือก</string>
+    <string name="group_new">＋ กลุ่มใหม่</string>
+    <string name="group_made">จัด %1$s แท็บเป็นกลุ่มแล้ว</string>
+    <string name="group_pick_two">เลือกอย่างน้อย 2 แท็บ</string>
+    <string name="close_all_confirm">ปิดทั้งหมด</string>
+    <string name="close_all_note">ปิดแล้วเปิดคืนไม่ได้</string>
+    <string name="close_all_ask">ปิดแท็บทั้งหมด %1$s แท็บ?</string>
+    <string-array name="group_colors"> <!-- in the order of Group.COLORS -->
+        <item>เทา</item>
+        <item>น้ำเงิน</item>
+        <item>แดง</item>
+        <item>เหลือง</item>
+        <item>เขียว</item>
+        <item>ชมพู</item>
+        <item>ม่วง</item>
+        <item>ฟ้า</item>
+        <item>ส้ม</item>
+    </string-array>
+
+    <!-- Main menu and long-press menu -->
+    <string name="copied">คัดลอกแล้ว</string>
+    <string name="share_title">แชร์ลิงก์</string>
+    <string name="dark_off">ปิด</string>
+    <string name="dark_on">เปิด</string>
+    <string name="dark_system">ตามระบบ</string>
+    <string name="dark_mode">โหมดมืด</string>
+    <string name="translate_title">แปลหน้านี้เป็น</string>
+    <string name="menu_check_update">เช็กอัปเดต (build %1$s)</string>
+    <string name="menu_video_search">ค้นหาภาพตอนดูวิดีโอ</string>
+    <string name="menu_settings">ตั้งค่า ›</string>
+    <string name="menu_requested">เว็บที่หน้านี้โหลด (หาตัวโฆษณา)</string>
+    <string name="menu_hidden">โฆษณาที่ซ่อนในเว็บนี้ (%1$s)</string>
+    <string name="menu_pick_ad">แตะเลือกโฆษณาที่จะซ่อน</string>
+    <string name="uncover_done">เอาออกแล้ว %1$s ชิ้น</string>
+    <string name="uncover_none">ไม่เจออะไรบังจอ</string>
+    <string name="menu_uncover">เอาสิ่งที่บังจอออก</string>
+    <string name="menu_ads">โฆษณา / บล็อก ›</string>
+    <string name="menu_home">หน้าแรก</string>
+    <string name="menu_close_tab">ปิดแท็บนี้</string>
+    <string name="menu_remove_from_group">เอาแท็บออกจากกลุ่ม</string>
+    <string name="menu_desktop">เวอร์ชันเดสก์ท็อป</string>
+    <string name="menu_desktop_on">✓ เวอร์ชันเดสก์ท็อป</string>
+    <string name="menu_share">แชร์</string>
+    <string name="menu_page">หน้านี้ ›</string>
+    <string name="menu_translate">แปลหน้านี้</string>
+    <string name="menu_find">ค้นหาในหน้า</string>
+    <string name="menu_bookmark_add">☆ เพิ่มบุ๊กมาร์ก</string>
+    <string name="menu_bookmark_remove">★ ลบบุ๊กมาร์ก</string>
+    <string name="menu_forward">ไปข้างหน้า</string>
+    <string name="image_copy_url">คัดลอกที่อยู่รูป</string>
+    <string name="image_download">ดาวน์โหลดรูป</string>
+    <string name="image_yandex">ค้นหารูปนี้ด้วย Yandex</string>
+    <string name="image_find_source">ค้นหาที่มาของรูปนี้</string>
+    <string name="image_open">เปิดรูปในแท็บใหม่</string>
+    <string name="link_hide_ad">ซ่อนโฆษณาตรงนี้</string>
+    <string name="link_block_site">บล็อกเว็บนี้ (%1$s)</string>
+    <string name="link_copy">คัดลอกลิงก์</string>
+    <string name="link_open">เปิดในแท็บใหม่</string>
+    <string name="link_open_in_group">เปิดในแท็บใหม่ในกลุ่ม</string>
+
+    <!-- Bookmarks, history and clearing data -->
+    <string name="list_empty">ยังไม่มีรายการ</string>
+    <string name="yesterday">เมื่อวาน</string>
+    <string name="today">วันนี้</string>
+    <string name="clear_data_done">ล้างประวัติ คุกกี้ และแคชแล้ว</string>
+    <string name="clear_data_confirm">ล้างเลย</string>
+    <string name="clear_data_note">ประวัติ คุกกี้ แคช และข้อมูลที่เว็บเก็บไว้ในเครื่องจะหายหมด ทุกเว็บที่ล็อกอินไว้จะออกจากระบบ แท็บที่เปิดอยู่จะกดย้อนกลับไปหน้าก่อนๆ ไม่ได้ และรูปตัวอย่างของแท็บจะหายไปด้วย</string>
+    <string name="clear_data_ask">ล้างข้อมูลทั้งหมด?</string>
+    <string name="clear_data">ล้างข้อมูลทั้งหมด</string>
+    <string name="history_removed">ลบออกจากประวัติแล้ว</string>
+    <string name="history_earlier">ก่อนหน้านี้</string>
+    <string name="bookmark_added">เพิ่มบุ๊กมาร์กแล้ว</string>
+    <string name="bookmark_removed">ลบบุ๊กมาร์กแล้ว</string>
+
+    <!-- Block lists and what got blocked -->
+    <string name="blocked_add_invalid">ชื่อเว็บไม่ถูกต้อง</string>
+    <string name="blocked_add_title">บล็อกเว็บ</string>
+    <string name="blocked_add_hint">เช่น badsite.com</string>
+    <string name="blocked_add">เพิ่มเอง</string>
+    <string name="blocked_unblock">เลิกบล็อก</string>
+    <string name="blocked_unblock_ask">เลิกบล็อก %1$s?</string>
+    <string name="blocked_none">ยังไม่ได้บล็อกเว็บไหน\n\nกดค้างที่ลิงก์แล้วเลือก \"บล็อกเว็บนี้\" หรือกด \"เพิ่มเอง\"</string>
+    <string name="requested_block_site">บล็อกทั้ง %1$s</string>
+    <string name="requested_block_host">บล็อกตัวนี้</string>
+    <string name="requested_block_note">บล็อกแล้วจะโหลดหน้านี้ใหม่ ถ้าหน้าเว็บพัง ให้เลิกบล็อกที่เมนู \"เว็บที่บล็อกไว้\"</string>
+    <string name="requested_block_ask">บล็อก %1$s?</string>
+    <string name="requested_already_listed">ลิสต์ในแอปบล็อกตัวนี้อยู่แล้ว</string>
+    <string name="requested_already_mine">บล็อกอยู่ เลิกบล็อกได้ที่เมนู \"เว็บที่บล็อกไว้\"</string>
+    <string name="requested_none">หน้านี้ไม่ได้โหลดอะไรจากเว็บอื่น</string>
+    <string name="requested_title">เว็บที่หน้านี้โหลด</string>
+    <string name="blocked_host_done">บล็อก %1$s แล้ว</string>
+    <string name="blocked_site_done">บล็อก %1$s แล้ว จะไม่เปิดหรือเด้งมาอีก</string>
+    <string name="blocked_toast">บล็อกแล้ว: %1$s</string>
+    <string name="blocked_unsafe">เว็บอันตรายตาม Google Safe Browsing (%1$s)</string>
+
+    <!-- Popups, redirects and jumps the guard stops or asks about -->
+    <string name="guard_stay">ไม่ไป</string>
+    <string name="guard_continue">ไปต่อ</string>
+    <string name="guard_post_note">ถ้ากำลังจ่ายเงิน ยืนยันบัตร หรือล็อกอินอยู่ กดไปต่อ ถ้าไม่ได้ตั้งใจมาที่นี่ กดไม่ไปเพื่อกลับหน้าเดิม\n\n%1$s</string>
+    <string name="guard_post_ask">หน้าเว็บส่งข้อมูลแล้วพาไป %1$s</string>
+    <string name="blocked_ad_link">ลิงก์โฆษณา (%1$s)</string>
+    <string name="guard_page_moved">หน้าเว็บเปลี่ยนไปแล้ว เลยไม่พาไป</string>
+    <string name="guard_go">ไป</string>
+    <string name="guard_jump_ask">ลิงก์นี้จะพาไป %1$s</string>
+    <string name="guard_link_failed">ลิงก์นี้โหลดไม่ขึ้น</string>
+
+    <!-- Hidden ads and the element picker -->
+    <string name="hidden_show_all">เลิกซ่อนทั้งหมด</string>
+    <string name="hidden_shown">เลิกซ่อนแล้ว</string>
+    <string name="hidden_title">โฆษณาที่ซ่อนใน %1$s</string>
+    <string name="picker_done">ซ่อนแล้ว เข้าเว็บนี้ครั้งหน้าก็จะไม่เห็นอีก</string>
+    <string name="picker_failed">ซ่อนส่วนนี้ไม่ได้ ลองแตะเลือกใหม่</string>
+    <string name="picker_none">แตะโฆษณาบนหน้าเว็บก่อน</string>
+    <string name="picker_hide">ซ่อน</string>
+    <string name="picker_wider">ขยายกรอบ</string>
+    <string name="picker_hint">แตะโฆษณาที่จะซ่อน ถ้ากรอบเล็กไปให้กด \"ขยายกรอบ\"</string>
+
+    <!-- Search by image -->
+    <string name="image_sending">กำลังส่งรูปไปค้นหา…</string>
+    <string name="image_bing">Bing: หน้าเว็บที่มีภาพนี้</string>
+    <string name="image_lens_similar">Google Lens: ภาพที่คล้ายกัน</string>
+    <string name="image_lens_exact">Google Lens: ภาพที่ตรงกันเป๊ะ (หาที่มา)</string>
+    <string name="image_search_with">ค้นหาด้วย</string>
+    <string name="image_loading">กำลังโหลดรูป</string>
+    <string name="image_open_failed">เปิดรูปนี้ไม่ได้</string>
+    <string name="image_crop_search">ค้นหา</string>
+    <string name="image_crop_hint">ลากกรอบรอบสิ่งที่อยากค้นหา</string>
+    <string name="image_no_picker">ไม่มีแอปให้เลือกรูป</string>
+    <string name="image_upload">อัปโหลดรูปจากเครื่อง</string>
+    <string name="image_crop">ครอปจากหน้าเว็บนี้</string>
+
+    <!-- Fullscreen video -->
+    <string name="video_search_this">ค้นหาภาพนี้</string>
+    <string name="video_search_off">ปิด</string>
+    <string name="video_search_button">แสดงปุ่มมุมขวาบน</string>
+    <string name="video_search_hold">กดค้างที่จอ</string>
+    <string name="video_search_title">ค้นหาภาพตอนดูวิดีโอเต็มจอ</string>
+
+    <!-- Downloads -->
+    <string name="download_started">กำลังดาวน์โหลด %1$s</string>
+    <string name="download_message">%1$s\nจาก %2$s%3$s</string>
+    <string name="download_title">ดาวน์โหลดไฟล์?</string>
+    <string name="download_apk_title">⚠ ไฟล์ติดตั้งแอป</string>
+    <string name="download_not_web">ดาวน์โหลดไฟล์แบบนี้ไม่ได้</string>
+    <string name="download_apk_warning">\n\nไฟล์แบบนี้ใช้ติดตั้งแอป ถ้าไม่ได้ตั้งใจโหลดเอง อย่าโหลด อาจเป็นไวรัส</string>
+
+    <!-- Page dialogs -->
+    <string name="js_title">%1$s แจ้งว่า</string>
+    <string name="js_stay">อยู่ต่อ</string>
+    <string name="js_leave">ออก</string>
+    <string name="js_leave_message">สิ่งที่กรอกไว้ในหน้านี้อาจหายไป</string>
+    <string name="js_leave_title">ออกจาก %1$s ไหม</string>
+    <string name="js_mute">ไม่ต้องแสดงกล่องจากหน้านี้อีก</string>
+
+    <!-- Tabs that crash -->
+    <string name="crash_reload">หน้าเว็บนี้ค้างจนปิดไป เลยโหลดให้ใหม่</string>
+    <string name="crash_again">หน้าเว็บนี้ค้างซ้ำอีก เลยหยุดโหลดไว้ ดึงหน้าลงเพื่อลองใหม่</string>
+
+    <!-- Updates -->
+    <string name="update_downloading_note">โหลดเสร็จแล้วจะมีแจ้งเตือน แตะแจ้งเตือนนั้นเพื่อติดตั้ง ถ้าไฟล์ที่ได้ไม่ใช่อัปเดตของแอปนี้ แอปจะลบทิ้งให้</string>
+    <string name="update_downloading">กำลังโหลดอัปเดต</string>
+    <string name="update_later">ไว้ทีหลัง</string>
+    <string name="update">อัปเดต</string>
+    <string name="update_ask">อัปเดตเลยไหม</string>
+    <string name="update_available">มีเวอร์ชันใหม่ (build %1$s)</string>
+    <string name="update_check_failed">เช็กอัปเดตไม่ได้: %1$s</string>
+    <string name="update_latest">เป็นเวอร์ชันล่าสุดแล้ว (build %1$s)</string>
+    <string name="update_no_apk">รีลีสล่าสุดไม่มีไฟล์ %1$s</string>
+    <string name="update_debug">บิลด์ทดสอบไม่เช็กอัปเดต</string>
+    <string name="update_other_key">เซ็นด้วยกุญแจคนละดอกกับแอปที่ติดตั้งอยู่</string>
+    <string name="update_no_signature">อ่านลายเซ็นไม่ได้</string>
+    <string name="update_no_own_signature">อ่านลายเซ็นของแอปที่ติดตั้งอยู่ไม่ได้</string>
+    <string name="update_wrong_build">เป็น build %1$s ไม่ใช่ build %2$s</string>
+    <string name="update_other_app">เป็นแอปอื่น (%1$s)</string>
+    <string name="update_not_apk">เปิดเป็นแอปไม่ได้</string>
+    <string name="update_bad_file">ไฟล์อัปเดตไม่ถูกต้อง เลยลบทิ้งแล้ว: %1$s</string>
+</resources>

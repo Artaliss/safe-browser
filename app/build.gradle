@@ -43,7 +43,6 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    testOptions { unitTests.returnDefaultValues = true }
     lint {
         // Lists the issues the code already had, so lint fails only on new errors.
         // assembleRelease runs the fatal checks too (checkReleaseBuilds is on by default).
