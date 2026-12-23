@@ -31,6 +31,9 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:minWidth="0dp"
+                android:autoSizeMaxTextSize="14sp"
+                android:autoSizeMinTextSize="8sp"
+                android:autoSizeTextType="uniform"
                 android:contentDescription="@string/all_tabs"
                 android:text="1" />
             <Button
@@ -69,24 +72,24 @@
             <Button
                 android:id="@+id/findprev"
                 style="?android:attr/borderlessButtonStyle"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:minWidth="0dp"
                 android:contentDescription="@string/find_previous"
                 android:text="▲" />
             <Button
                 android:id="@+id/findnext"
                 style="?android:attr/borderlessButtonStyle"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:minWidth="0dp"
                 android:contentDescription="@string/find_next"
                 android:text="▼" />
             <Button
                 android:id="@+id/findclose"
                 style="?android:attr/borderlessButtonStyle"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:minWidth="0dp"
                 android:contentDescription="@string/find_close"
                 android:text="✕" />
@@ -259,9 +262,8 @@
                 android:padding="4dp">
                 <View
                     android:id="@+id/groupdot"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:layout_margin="12dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:contentDescription="@string/group_color" />
                 <EditText
                     android:id="@+id/groupname"
@@ -304,7 +306,8 @@
                 <TextView
                     android:id="@+id/removezone"
                     android:layout_width="match_parent"
-                    android:layout_height="72dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="72dp"
                     android:layout_gravity="bottom"
                     android:background="#E01A73E8"
                     android:gravity="center"

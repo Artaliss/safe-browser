@@ -337,6 +337,7 @@ final class Switcher {
     void updateTabUi() {
         int total = act.tabs.allTabs().size();
         tabCount.setText(String.valueOf(total));
+        tabCount.setContentDescription(act.getString(R.string.a11y_tab_count, String.valueOf(total)));
         selected.retainAll(act.tabs.entries);
         switcherTitle.setText(selecting ? act.getString(R.string.selected_count, String.valueOf(selected.size())) : act.getString(R.string.tab_count_title, String.valueOf(total)));
         groupSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
@@ -344,7 +345,9 @@ final class Switcher {
         if (openGroup != null && !act.tabs.entries.contains(openGroup)) dropGroupSheet();
         if (openGroup != null) {
             groupName.setHint(act.getString(R.string.group_tab_count, String.valueOf(openGroup.tabs.size())));
-            groupDot.setBackground(circle(openGroup.color));
+            // a 16dp dot in the middle of a 48dp touch target
+            int inset = Math.round(16 * act.getResources().getDisplayMetrics().density);
+            groupDot.setBackground(new InsetDrawable(circle(openGroup.color), inset));
         }
         refreshCards();
         act.strip.refreshStrip();
@@ -480,7 +483,8 @@ final class Switcher {
             }
             dot.setBackground(dotBack);
             plain = act.box(act.dark ? 0xFF303134 : 0xFFFFFFFF, act.dark ? 0xFF5F6368 : 0xFFDADCE0, 1, 12);
-            ring = act.box(act.dark ? 0xFF303134 : 0xFFFFFFFF, BLUE, 3, 12);
+            // a lighter blue on dark cards, where BLUE falls under the 3:1 a control's outline needs
+            ring = act.box(act.dark ? 0xFF303134 : 0xFFFFFFFF, act.dark ? 0xFF8AB4F8 : BLUE, 3, 12);
             v.setOnClickListener(x -> {
                 Object e = entry();
                 if (e != null) cardClicked(e, inSheet);
@@ -531,6 +535,9 @@ final class Switcher {
                 thumb.setContentDescription(act.tabs.titleOf(t));
             }
             close.setText(picking ? (picked ? "☑" : "☐") : "✕");
+            String name = title.getText().toString();
+            close.setContentDescription(picking ? act.getString(picked ? R.string.a11y_picked : R.string.a11y_pick, name)
+                    : act.getString(isGroup ? R.string.a11y_close_group : R.string.a11y_close_tab, name));
             itemView.setBackground((picking ? picked : ts.contains(act.cur)) ? ring : plain);
             itemView.setForeground(null);
         }

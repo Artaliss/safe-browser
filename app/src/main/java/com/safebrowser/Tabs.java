@@ -2,7 +2,6 @@ package com.safebrowser;
 
 import android.content.SharedPreferences;
 import android.view.View;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import java.util.ArrayList;
@@ -128,10 +127,7 @@ final class Tabs {
 
     // Desktop mode belongs to the tab, so each WebView it gets (after a sleep, say) is set up the same way.
     void applyDesktop(Tab t) {
-        WebSettings s = t.view.getSettings();
-        s.setUserAgentString(t.desktop ? Tab.DESKTOP_UA : null);
-        s.setUseWideViewPort(t.desktop);
-        s.setLoadWithOverviewMode(t.desktop);
+        WebViews.setDesktop(t.view, t.desktop);
     }
 
     // Destroys the tab's WebView, if it has one, and its page and memory go with it.

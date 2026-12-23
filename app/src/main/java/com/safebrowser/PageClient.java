@@ -38,7 +38,7 @@ final class PageClient extends WebViewClient {
             act.pages.onLink(view, tab, to.toString());
             return true;
         }
-        if (!isWeb(to)) return stop(view, tab, act.getString(R.string.blocked_app_link, to.getScheme()));
+        if (!isWeb(to)) return act.links.open(view, tab, to, req.hasGesture()) || stop(view, tab, act.getString(R.string.blocked_app_link, to.getScheme()));
         String from = siteOf(view.getUrl()), site = siteOf(to.toString());
         // redirects are only stopped for sites on the user's blacklist; a tap on a link to one opens the page that
         // says so (see AppPages.blockedPage), while a script's or an ad's jump there just stops
@@ -141,6 +141,13 @@ final class PageClient extends WebViewClient {
         }
         // a loader page may still jump somewhere by script, so wait for a quiet moment before deciding
         else if (!url.startsWith("about:")) act.guard.settleLater(view, p, Guard.QUIET_MS);
+    }
+
+    // Every commit, including steps inside one document (pushState, #fragments) that never reach onPageStarted: a
+    // back or forward step the user asked for is over, so the trust appHistory gave its redirects ends.
+    @Override
+    public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+        if (act.tabs.tabOf.containsKey(view)) act.guard.appLoads.remove(view);
     }
 
     @Override

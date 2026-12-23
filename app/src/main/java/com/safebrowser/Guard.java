@@ -58,6 +58,7 @@ final class Guard {
         boolean asking;
         AlertDialog dialog;
         WebView from; // the WebView whose page started this
+        String source = ""; // the site of that page, for the user's "always go" pairs (see AlwaysGo)
         Set<String> finger; // sites of the link or form under the user's finger when it started (see Fingers.noteFingerTarget)
         // where the opener was when the check started; land() gives up if the user has moved on since
         String openerUrl;
@@ -122,6 +123,9 @@ final class Guard {
     // A full WebView attached behind the page and fully transparent, so loader scripts run as if it were on screen.
     private WebView hidden(WebView from, boolean popup) {
         WebView v = act.webs.createWebView();
+        // in the opener's mode, so a popup in a desktop-mode tab gets the desktop page, and a checked jump caches the
+        // page its tab will take (see land)
+        if (Tab.DESKTOP_UA.equals(from.getSettings().getUserAgentString())) WebViews.setDesktop(v, true);
         Pending p = new Pending();
         p.opener = act.tabs.tabOf.get(from);
         p.popup = popup;
@@ -131,6 +135,7 @@ final class Guard {
         p.openerIndex = from.copyBackForwardList().getCurrentIndex();
         String site = siteOf(from.getUrl());
         if (!site.isEmpty()) p.sites.add(site);
+        p.source = site;
         pending.put(v, p);
         act.blocker.requested.put(v, new ConcurrentHashMap<>());
         v.setAlpha(0);
@@ -149,8 +154,13 @@ final class Guard {
         if ("about".equals(u.getScheme())) return true;
         String host = u.getHost();
         Verdict hop = RedirectRules.hop(isWeb(u), act.blocker.isUserBlocked(host), act.blocker.lists.isAd(host));
-        if (hop == Verdict.BLOCK_APP) act.blocked(act.getString(R.string.blocked_app_link, u.getScheme()));
-        else if (hop == Verdict.BLOCK_USER) act.blocked(act.getString(R.string.blocked_user_site, baseDomain(host)));
+        if (hop == Verdict.BLOCK_APP) {
+            // a tapped link that opens a new window straight into another app (target=_blank on a tel: or intent:
+            // link) gets the same question as one that opens in the tab
+            WebView o = p.opener == null ? null : p.opener.view;
+            if (!(p.popup && p.hops == 0 && !redirect && o != null && act.links.open(o, p.opener, u, true)))
+                act.blocked(act.getString(R.string.blocked_app_link, u.getScheme()));
+        } else if (hop == Verdict.BLOCK_USER) act.blocked(act.getString(R.string.blocked_user_site, baseDomain(host)));
         else if (hop == Verdict.BLOCK_AD) act.blocked(act.getString(R.string.blocked_ad_link, baseDomain(host)));
         else {
             // the link a popup opened with is the user's pick, if it is the link under the finger; where it
@@ -205,8 +215,8 @@ final class Guard {
     private void settle(WebView v, Pending p) {
         String url = p.landed;
         if (url == null) return; // nothing loaded yet; capLater decides
-        String host = Uri.parse(url).getHost();
-        Verdict end = RedirectRules.landing(p.sites, siteOf(url), host != null, asking());
+        String host = Uri.parse(url).getHost(), to = siteOf(url);
+        Verdict end = RedirectRules.landing(p.sites, p.source, to, host != null, asking(), always());
         if (end == Verdict.GO) {
             land(v, p);
             return;
@@ -216,17 +226,46 @@ final class Guard {
             return;
         }
         p.asking = true;
-        p.dialog = redirectAsk = new AlertDialog.Builder(act)
-                .setTitle(act.getString(R.string.guard_jump_ask, baseDomain(host)))
-                .setMessage(url)
-                .setPositiveButton(R.string.guard_go, (d, i) -> land(v, p))
-                .setNeutralButton(R.string.block, (d, i) -> {
+        // the host big, the whole address small, and buttons that say what each one does (a popup opens a tab;
+        // a jump moves the tab it came from)
+        Ask a = new Ask(act).text(act.getString(p.popup ? R.string.guard_popup_lead : R.string.guard_jump_lead), host, url)
+                .main(act.getString(p.popup ? R.string.guard_popup_go : R.string.guard_jump_go), () -> land(v, p));
+        if (canAlways(p.source, to))
+            a.answer(act.getString(p.popup ? R.string.guard_popup_always : R.string.guard_jump_always, p.source), () -> {
+                addAlways(p.source, to);
+                land(v, p);
+            });
+        p.dialog = redirectAsk = a
+                .answer(act.getString(p.popup ? R.string.guard_popup_stay : R.string.guard_jump_stay), () -> drop(v))
+                .answer(act.getString(p.popup ? R.string.guard_popup_block : R.string.guard_jump_block, baseDomain(host)), () -> {
                     act.blocker.blockSite(host);
                     drop(v);
                 })
-                .setNegativeButton(R.string.guard_stay, (d, i) -> drop(v))
-                .setOnCancelListener(d -> drop(v))
+                .onCancel(() -> drop(v))
                 .show();
+    }
+
+    // The user's "always go" pairs, read once from the prefs. Main thread only.
+    private AlwaysGo always;
+
+    AlwaysGo always() {
+        if (always == null) always = AlwaysGo.read(act.load("alwaysGo"));
+        return always;
+    }
+
+    void saveAlways() {
+        act.save("alwaysGo", always().write());
+    }
+
+    // "Always go" is offered only between two different sites the guard can name.
+    private static boolean canAlways(String from, String to) {
+        return !from.isEmpty() && !to.isEmpty() && !from.equals(to);
+    }
+
+    private void addAlways(String from, String to) {
+        if (!always().add(from, to)) return;
+        saveAlways();
+        act.toast(act.getString(R.string.guard_always_done, from, to));
     }
 
     // "Go": a popup becomes a tab; a checked jump goes ahead in its tab, straight to where the hops ended.
@@ -318,6 +357,14 @@ final class Guard {
         v.loadUrl(url);
     }
 
+    // Back or forward in a tab's history because the user asked (the back key, the menu). A page that has to be
+    // fetched again may redirect on the way, and like an app load that needs no question.
+    void appHistory(WebView v, int steps) {
+        if (!v.canGoBackOrForward(steps)) return;
+        appLoads.add(v);
+        v.goBackOrForward(steps);
+    }
+
     private static Nav navOf(WebView v, String url) {
         android.webkit.WebBackForwardList list = v.copyBackForwardList();
         int i = list.getCurrentIndex(), n = list.getSize();
@@ -334,7 +381,8 @@ final class Guard {
         Nav now = navOf(view, url), before = committed.put(view, now);
         if (!RedirectRules.postedAway(post, url, before, now)) return;
         String host = Uri.parse(url).getHost();
-        Verdict next = RedirectRules.afterPost(act.blocker.isUserBlocked(host), act.blocker.lists.isAd(host), act.fingers.fingerOn(tab, now.site), asking());
+        Verdict next = RedirectRules.afterPost(act.blocker.isUserBlocked(host), act.blocker.lists.isAd(host), act.fingers.fingerOn(tab, now.site),
+                always().allows(before.site, now.site), asking());
         if (next == Verdict.BLOCK_USER || next == Verdict.BLOCK_AD) { // the request itself got an empty page (shouldInterceptRequest)
             act.blocked(next == Verdict.BLOCK_USER ? act.getString(R.string.blocked_user_site, baseDomain(host)) : act.getString(R.string.blocked_ad_link, baseDomain(host)));
             undoPost(view, tab, now.index);
@@ -345,16 +393,18 @@ final class Guard {
             undoPost(view, tab, now.index);
             return;
         }
-        redirectAsk = new AlertDialog.Builder(act)
-                .setTitle(act.getString(R.string.guard_post_ask, now.site))
-                .setMessage(act.getString(R.string.guard_post_note, url))
-                .setPositiveButton(R.string.guard_continue, null)
-                .setNeutralButton(R.string.block, (d, i) -> {
+        String from = before.site;
+        Ask a = new Ask(act).text(act.getString(R.string.guard_post_lead), host, url).note(act.getString(R.string.guard_post_why))
+                .main(act.getString(R.string.guard_post_go), () -> {
+                });
+        if (canAlways(from, now.site)) a.answer(act.getString(R.string.guard_post_always, from), () -> addAlways(from, now.site));
+        redirectAsk = a
+                .answer(act.getString(R.string.guard_post_back), () -> undoPost(view, tab, now.index))
+                .answer(act.getString(R.string.guard_post_block, baseDomain(host)), () -> {
                     act.blocker.blockSite(host);
                     undoPost(view, tab, now.index);
                 })
-                .setNegativeButton(R.string.guard_stay, (d, i) -> undoPost(view, tab, now.index))
-                .setOnCancelListener(d -> undoPost(view, tab, now.index))
+                .onCancel(() -> undoPost(view, tab, now.index))
                 .show();
     }
 

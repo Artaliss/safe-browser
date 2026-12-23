@@ -105,6 +105,7 @@ public class MainActivity extends Activity {
     final AddressBar address = new AddressBar(this);
     final Settings settings = new Settings(this);
     final Backup backup = new Backup(this);
+    final ExternalLinks links = new ExternalLinks(this);
 
     @Override
     protected void onCreate(Bundle saved) {

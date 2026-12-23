@@ -58,18 +58,29 @@ final class GroupStrip {
                 t.setPadding(pad, 0, pad, 0);
                 stripIcon(t, tab);
                 t.setOnClickListener(v -> act.tabs.select(tab));
-                groupStrip.addView(t, new LinearLayout.LayoutParams(Math.round(44 * d), ViewGroup.LayoutParams.MATCH_PARENT));
+                groupStrip.addView(t, new LinearLayout.LayoutParams(Math.round(48 * d), ViewGroup.LayoutParams.MATCH_PARENT));
             }
             stripCur = null;
         }
         if (stripCur == act.cur && stripColor == g.color) return;
         stripCur = act.cur;
         stripColor = g.color;
-        ((TextView) act.findViewById(R.id.groupbaropen)).setTextColor(g.color);
+        // a group's colour as the user picked it can be too pale on the bar (yellow on white), so it is darkened or
+        // lightened as far as WCAG AA asks: 4.5:1 for the sign on the button, 3:1 for the ring around the current tab
+        int bg = barBackground();
+        ((TextView) act.findViewById(R.id.groupbaropen)).setTextColor(Contrast.atLeast(g.color, bg, Contrast.TEXT));
+        int ring = Contrast.atLeast(g.color, bg, Contrast.PARTS);
         for (int i = 0; i < stripTabs.size(); i++) {
             groupStrip.getChildAt(i).setBackground(stripTabs.get(i) != act.cur ? null
-                    : new InsetDrawable(act.box(0, g.color, 2, 18), 0, Math.round(6 * d), 0, Math.round(6 * d)));
+                    : new InsetDrawable(act.box(0, ring, 2, 18), 0, Math.round(6 * d), 0, Math.round(6 * d)));
         }
+    }
+
+    private int barBackground() {
+        android.content.res.TypedArray a = act.obtainStyledAttributes(new int[]{android.R.attr.colorBackground});
+        int c = a.getColor(0, act.dark ? 0xFF303030 : 0xFFFAFAFA);
+        a.recycle();
+        return c;
     }
 
     private void stripIcon(TextView t, Tab tab) {

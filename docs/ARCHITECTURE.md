@@ -33,6 +33,7 @@ Tabs
   or close, and tab search (`TabFilter` matches the words). `ThumbCache` keeps the snapshots.
 - `GroupStrip`: the bottom bar of favicons for a tab in a group.
 - `Bars`: folds the top bar and the group bar away while reading.
+- `Contrast`: WCAG contrast, so a group's colour stays readable on the bars.
 
 Loading pages
 
@@ -40,7 +41,10 @@ Loading pages
 - `PageClient` (`WebViewClient`) and `ChromeClient` (`WebChromeClient`): one of each per WebView. They
   pass each callback to the part that handles it.
 - `Guard`: the popup and redirect guard. It loads popups and jumps to other sites out of sight, then
-  blocks them, asks about them or opens them. `RedirectRules` makes the decisions in plain Java.
+  blocks them, asks about them or opens them. `RedirectRules` makes the decisions in plain Java, and
+  `AlwaysGo` holds the pairs of sites the user said a jump may always take. `Ask` lays out its questions.
+- `ExternalLinks`: tel:, mailto:, sms:, geo:, intent: and other links into apps. They open only after a tap
+  and a question. `AppLinks` sorts the schemes and reads what each link points at.
 - `Fingers`: where the finger is on a page and which links are under it, which the guard reads as the
   user's pick.
 - `AppPages`: the pages the app writes into a tab (Thai error pages, a held tab, the reader page) and their
@@ -79,7 +83,11 @@ Screens and dialogs
 - `BlockDialogs`: the "sites this page loaded" and "blocked sites" screens.
 - `JsDialogs`: alert, confirm, prompt and leave-page boxes from pages.
 - `FindBar`: find in page.
-- `Downloads`: the question before a download starts.
+- `Downloads`: the question before a download starts. Web files go to DownloadManager; files a page made
+  itself (blob: and data: URLs) are read from the page and saved through MediaStore. `DataUrl` and
+  `FileNames` are the plain parts. `blob_keep.js` runs at document start next to `finger_start.js` and
+  holds on to each Blob a page makes, so a blob URL the page has already revoked can still be read.
+  Blobs made inside a cross-origin iframe can't be read; those downloads fail with a toast.
 - `ImageSearch` with `CropView`: search by image with Lens or Bing.
 - `Fullscreen`: fullscreen video and its search-by-frame button. A wide video turns the screen to landscape,
   and going home while it plays enters picture-in-picture. `VideoShape` reads what `video_state.js` says
@@ -136,9 +144,10 @@ strings to its own section. That keeps changes made in parallel on separate line
 ## Tests
 
 `app/src/test` runs on the JVM with no Android: host matching and the Public Suffix List, the ad lists'
-parser, matcher, compiled file and updater (against a fake server), `Urls`, `RedirectRules`, `SavedTabs`,
-`RecentlyClosed`, `TabOrder`, `TabFilter`, `History`, `HideRules`, `VideoShape`, the scripts' comment
-stripping, suggestion ranking (`Suggest`), `Bookmarks`, and the backup format with its checks (`BackupFile`).
+parser, matcher, compiled file and updater (against a fake server), `Urls`, `RedirectRules`, `AlwaysGo`,
+`AppLinks`, `DataUrl`, `FileNames`, `Contrast`, `SavedTabs`, `RecentlyClosed`, `TabOrder`, `TabFilter`,
+`History`, `HideRules`, `VideoShape`, the scripts' comment stripping, suggestion ranking (`Suggest`),
+`Bookmarks`, and the backup format with its checks (`BackupFile`).
 `unitTests.returnDefaultValues` is off, so a test that reaches an Android stub fails instead of getting
 zeros back. Logic that should be tested belongs in one of these plain classes, not in a part that
 needs `act`.

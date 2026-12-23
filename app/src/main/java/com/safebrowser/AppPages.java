@@ -235,7 +235,7 @@ final class AppPages {
 
     void goBack(WebView v) {
         int n = backSteps(v);
-        if (n > 0) v.goBackOrForward(-n);
+        if (n > 0) act.guard.appHistory(v, -n); // the user's own step back, so the guard lets its redirects through
     }
 
     private int backSteps(WebView v) {

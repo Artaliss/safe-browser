@@ -97,6 +97,30 @@ public class RedirectRulesTest {
                 nav("shop.com", 2, 4, "https://other.com/"), nav("pay.com", 3, 4, null)));
     }
 
+    @Test public void alwaysGoLetsItsOwnPairLand() {
+        AlwaysGo always = new AlwaysGo();
+        always.add("news.com", "shop.com");
+        assertEquals(Verdict.GO, RedirectRules.landing(NEWS, "news.com", "shop.com", true, false, always));
+        // even while another question is up, like a picked site
+        assertEquals(Verdict.GO, RedirectRules.landing(NEWS, "news.com", "shop.com", true, true, always));
+        // another source, the other direction, or another destination still asks
+        assertEquals(Verdict.ASK, RedirectRules.landing(Set.of("other.com"), "other.com", "shop.com", true, false, always));
+        assertEquals(Verdict.ASK, RedirectRules.landing(Set.of("shop.com"), "shop.com", "news.com", true, false, always));
+        assertEquals(Verdict.ASK, RedirectRules.landing(NEWS, "news.com", "ads.net", true, false, always));
+        // a page with no host has no pair
+        assertEquals(Verdict.DROP, RedirectRules.landing(NEWS, "news.com", "", false, false, always));
+        // no pairs at all is the old rule
+        assertEquals(Verdict.ASK, RedirectRules.landing(NEWS, "news.com", "shop.com", true, false, null));
+    }
+
+    @Test public void alwaysGoAfterAPostButABlockStillWins() {
+        assertEquals(Verdict.GO, RedirectRules.afterPost(false, false, false, true, false));
+        assertEquals(Verdict.GO, RedirectRules.afterPost(false, false, false, true, true));
+        assertEquals(Verdict.BLOCK_USER, RedirectRules.afterPost(true, false, false, true, false));
+        assertEquals(Verdict.BLOCK_AD, RedirectRules.afterPost(false, true, false, true, false));
+        assertEquals(Verdict.ASK, RedirectRules.afterPost(false, false, false, false, false));
+    }
+
     @Test public void afterPost() {
         assertEquals(Verdict.BLOCK_USER, RedirectRules.afterPost(true, true, true, true));
         assertEquals(Verdict.BLOCK_AD, RedirectRules.afterPost(false, true, true, true));

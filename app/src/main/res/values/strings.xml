@@ -100,10 +100,10 @@
     <string name="image_find_source">ค้นหาที่มาของรูปนี้</string>
     <string name="image_open">เปิดรูปในแท็บใหม่</string>
     <string name="link_hide_ad">ซ่อนโฆษณาตรงนี้</string>
-    <string name="link_block_site">บล็อกเว็บนี้ (%1$s)</string>
+    <string name="link_block_site">บล็อก %1$s ไม่ให้เปิดหรือเด้งมาอีก</string>
     <string name="link_copy">คัดลอกลิงก์</string>
-    <string name="link_open">เปิดในแท็บใหม่</string>
-    <string name="link_open_in_group">เปิดในแท็บใหม่ในกลุ่ม</string>
+    <string name="link_open">เปิดในแท็บใหม่ แล้วไปดูเลย</string>
+    <string name="link_open_in_group">เปิดไว้ในกลุ่มนี้ แล้วอยู่หน้านี้ต่อ</string>
 
     <!-- Bookmarks, history and clearing data -->
     <string name="list_empty">ยังไม่มีรายการ</string>
@@ -126,7 +126,7 @@
     <string name="blocked_add">เพิ่มเอง</string>
     <string name="blocked_unblock">เลิกบล็อก</string>
     <string name="blocked_unblock_ask">เลิกบล็อก %1$s?</string>
-    <string name="blocked_none">ยังไม่ได้บล็อกเว็บไหน\n\nกดค้างที่ลิงก์แล้วเลือก \"บล็อกเว็บนี้\" หรือกด \"เพิ่มเอง\"</string>
+    <string name="blocked_none">ยังไม่ได้บล็อกเว็บไหน\n\nกดค้างที่ลิงก์แล้วเลือกบล็อก หรือกด \"เพิ่มเอง\"</string>
     <string name="requested_block_site">บล็อกทั้ง %1$s</string>
     <string name="requested_block_host">บล็อกตัวนี้</string>
     <string name="requested_block_note">บล็อกแล้วจะโหลดหน้านี้ใหม่ ถ้าหน้าเว็บพัง ให้เลิกบล็อกที่เมนู \"เว็บที่บล็อกไว้\"</string>
@@ -141,14 +141,8 @@
     <string name="blocked_unsafe">เว็บอันตรายตาม Google Safe Browsing (%1$s)</string>
 
     <!-- Popups, redirects and jumps the guard stops or asks about -->
-    <string name="guard_stay">ไม่ไป</string>
-    <string name="guard_continue">ไปต่อ</string>
-    <string name="guard_post_note">ถ้ากำลังจ่ายเงิน ยืนยันบัตร หรือล็อกอินอยู่ กดไปต่อ ถ้าไม่ได้ตั้งใจมาที่นี่ กดไม่ไปเพื่อกลับหน้าเดิม\n\n%1$s</string>
-    <string name="guard_post_ask">หน้าเว็บส่งข้อมูลแล้วพาไป %1$s</string>
     <string name="blocked_ad_link">ลิงก์โฆษณา (%1$s)</string>
     <string name="guard_page_moved">หน้าเว็บเปลี่ยนไปแล้ว เลยไม่พาไป</string>
-    <string name="guard_go">ไป</string>
-    <string name="guard_jump_ask">ลิงก์นี้จะพาไป %1$s</string>
     <string name="guard_link_failed">ลิงก์นี้โหลดไม่ขึ้น</string>
 
     <!-- Hidden ads and the element picker -->
@@ -377,4 +371,64 @@
     <string name="backup_no_undo">ของเดิมที่ถูกแทนที่จะเอากลับมาไม่ได้</string>
     <string name="backup_replace">แทนที่</string>
     <string name="backup_restored">กู้คืนจากไฟล์สำรองแล้ว</string>
+
+    <!-- Links into other apps (ExternalLinks) -->
+    <string name="ext_open">เปิด</string>
+    <string name="ext_call">โทรหา %1$s</string>
+    <string name="ext_call_blank">เปิดแอปโทรศัพท์</string>
+    <string name="ext_email">ส่งอีเมลถึง %1$s</string>
+    <string name="ext_email_blank">เขียนอีเมล</string>
+    <string name="ext_sms">ส่ง SMS ถึง %1$s</string>
+    <string name="ext_sms_blank">เขียน SMS</string>
+    <string name="ext_map">เปิดแผนที่: %1$s</string>
+    <string name="ext_map_blank">เปิดแผนที่</string>
+    <string name="ext_store">เปิด Play Store</string>
+    <string name="ext_app_named">เปิดแอป %1$s</string>
+    <string name="ext_app">เปิดแอปอื่น</string>
+    <string name="ext_with">จะเปิดในแอป %1$s</string>
+    <string name="ext_asks">%1$s ขอเปิดลิงก์นี้นอกแอป</string>
+    <string name="ext_asks_blank">หน้านี้ขอเปิดลิงก์นี้นอกแอป</string>
+    <string name="ext_no_app">ไม่มีแอปในเครื่องที่เปิดลิงก์นี้ได้</string>
+
+    <!-- The guard's questions (Guard, Ask) and the jumps the user lets through (AlwaysGo, BlockDialogs) -->
+    <string name="guard_jump_lead">หน้านี้กำลังพาไปที่</string>
+    <string name="guard_jump_go">ไปหน้านั้น</string>
+    <string name="guard_jump_always">ไปเสมอเมื่อมาจาก %1$s ไม่ต้องถามอีก</string>
+    <string name="guard_jump_stay">อยู่หน้าเดิม</string>
+    <string name="guard_jump_block">บล็อก %1$s แล้วอยู่หน้าเดิม</string>
+    <string name="guard_popup_lead">ลิงก์นี้จะเปิดแท็บใหม่ไปที่</string>
+    <string name="guard_popup_go">เปิดในแท็บใหม่</string>
+    <string name="guard_popup_always">เปิดเสมอเมื่อมาจาก %1$s ไม่ต้องถามอีก</string>
+    <string name="guard_popup_stay">ไม่เปิด</string>
+    <string name="guard_popup_block">บล็อก %1$s และไม่เปิด</string>
+    <string name="guard_post_lead">หน้าเว็บส่งข้อมูลแล้วพามาที่</string>
+    <string name="guard_post_why">ถ้ากำลังจ่ายเงิน ยืนยันบัตร หรือล็อกอินอยู่ ให้ไปต่อ ถ้าไม่ได้ตั้งใจมาที่นี่ ให้กลับหน้าเดิม</string>
+    <string name="guard_post_go">ไปต่อที่หน้านี้</string>
+    <string name="guard_post_always">ไปต่อเสมอเมื่อมาจาก %1$s ไม่ต้องถามอีก</string>
+    <string name="guard_post_back">กลับหน้าเดิม</string>
+    <string name="guard_post_block">บล็อก %1$s แล้วกลับหน้าเดิม</string>
+    <string name="guard_always_done">จาก %1$s ไป %2$s ได้เลยโดยไม่ถาม แก้ได้ที่ \"เว็บที่บล็อกไว้\"</string>
+    <string name="always_list_button">ที่ให้ไปเสมอ (%1$s)</string>
+    <string name="always_title">ที่ให้ไปเสมอ</string>
+    <string name="always_row">จาก %1$s ไป %2$s</string>
+    <string name="always_none">ยังไม่มี</string>
+    <string name="always_remove_ask">เลิกให้ %1$s ไป %2$s เสมอ?</string>
+    <string name="always_remove_note">ครั้งหน้าจะถามก่อนเหมือนเดิม</string>
+    <string name="always_remove">เลิก</string>
+
+    <!-- Saving files a page made itself, from blob: and data: URLs (Downloads) -->
+    <string name="download_saved">บันทึก %1$s ไว้ในโฟลเดอร์ Download แล้ว</string>
+    <string name="download_save_failed">บันทึกไฟล์ไม่สำเร็จ</string>
+    <string name="download_page_failed">อ่านไฟล์จากหน้าเว็บไม่ได้ หน้าอาจปิดหรือเปลี่ยนไปแล้ว</string>
+    <string name="download_too_big">ไฟล์ใหญ่เกินกว่าที่จะบันทึกจากหน้าเว็บได้</string>
+
+    <!-- New long-press item (Menus) -->
+    <string name="link_share">แชร์ลิงก์</string>
+
+    <!-- What a screen reader says for buttons that show only a sign or a number -->
+    <string name="a11y_tab_count">แท็บทั้งหมด %1$s แท็บ</string>
+    <string name="a11y_close_tab">ปิดแท็บ %1$s</string>
+    <string name="a11y_close_group">ปิดกลุ่ม %1$s</string>
+    <string name="a11y_pick">เลือก %1$s</string>
+    <string name="a11y_picked">เลือกแล้ว: %1$s</string>
 </resources>
