@@ -92,6 +92,9 @@ public class MainActivity extends Activity {
     final JsDialogs jsDialogs = new JsDialogs(this);
     final Menus menus = new Menus(this);
     final WebViews webs = new WebViews(this);
+    final AppPages pages = new AppPages(this);
+    final Reader reader = new Reader(this);
+    final TextSizes textSizes = new TextSizes(this);
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -107,10 +110,7 @@ public class MainActivity extends Activity {
         // pull only when the finger went down with the page already at the very top (pullOk is set per touch)
         // a tab left blank after its renderer kept dying has no page to ask, so it can always be pulled
         pull.setOnChildScrollUpCallback((p, child) -> web == null || (!cur.blank && (web.getScrollY() > 0 || !fingers.pullOk)));
-        pull.setOnRefreshListener(() -> {
-            if (cur.blank) life.fill(cur); // the user asked to try again
-            else web.reload();
-        });
+        pull.setOnRefreshListener(() -> pages.reload(cur)); // a blank tab tries its page again too
         full.fullscreen = findViewById(R.id.fullscreen);
         bar = findViewById(R.id.bar);
         progress = findViewById(R.id.progress);
@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
         else if (switcher.selecting) switcher.setSelecting(false);
         else if (switcher.panel.getVisibility() == View.VISIBLE) switcher.hideSwitcher();
         else if (find.findBar.getVisibility() == View.VISIBLE) find.closeFind();
-        else if (web.canGoBack()) web.goBack();
+        else if (pages.canGoBack(web)) pages.goBack(web); // past a failed address on an error page
         else if (tabs.allTabs().contains(tabs.openedFrom.get(cur))) tabs.closeToOpener(cur); // a tab a link just opened: close it, back to that link's page
         else moveTaskToBack(true); // a kept tab: leave the app, tabs stay open
     }

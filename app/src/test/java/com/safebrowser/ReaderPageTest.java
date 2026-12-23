@@ -1,5 +1,6 @@
 package com.safebrowser;
 
+import static com.safebrowser.AppStrings.TEXT;
 import static org.junit.Assert.*;
 
 import java.util.Locale;
@@ -18,7 +19,7 @@ public class ReaderPageTest {
     }
 
     private static String page(ReaderPage.Article a) {
-        return ReaderPage.build(TEMPLATE, CSS, a, "https://news.example.co.th/a", false, 100, EXIT, NONCE);
+        return ReaderPage.build(TEXT, TEMPLATE, CSS, a, "https://news.example.co.th/a", false, 100, EXIT, NONCE);
     }
 
     // the built page may hold exactly the markup the template has: its two style blocks and no script
@@ -126,7 +127,7 @@ public class ReaderPageTest {
     @Test public void badNonceIsRefused() {
         for (String bad : new String[]{null, "", "short", "abcdefghijklmnop' 'unsafe-inline", "abcdefghijklmnop\"><script>"}) {
             try {
-                ReaderPage.build(TEMPLATE, CSS, article("t", "", "", "<p>x</p>"), "https://a.example/", false, 100, EXIT, bad);
+                ReaderPage.build(TEXT, TEMPLATE, CSS, article("t", "", "", "<p>x</p>"), "https://a.example/", false, 100, EXIT, bad);
                 fail("accepted " + bad);
             } catch (IllegalArgumentException expected) {
             }
@@ -145,20 +146,20 @@ public class ReaderPageTest {
 
     @Test public void themeAndSize() {
         ReaderPage.Article a = article("t", "", "", "<p>x</p>");
-        String dark = ReaderPage.build(TEMPLATE, CSS, a, "https://a.example/", true, 130, EXIT, NONCE);
+        String dark = ReaderPage.build(TEXT, TEMPLATE, CSS, a, "https://a.example/", true, 130, EXIT, NONCE);
         assertTrue(dark.contains("class=\"dark\""));
         assertTrue(dark.contains("--scale: 1.30;"));
-        String light = ReaderPage.build(TEMPLATE, CSS, a, "https://a.example/", false, 5, EXIT, NONCE);
+        String light = ReaderPage.build(TEXT, TEMPLATE, CSS, a, "https://a.example/", false, 5, EXIT, NONCE);
         assertTrue(light.contains("class=\"light\""));
         assertTrue(light.contains("--scale: 0.70;"));
-        assertTrue(ReaderPage.build(TEMPLATE, CSS, a, "https://a.example/", false, 900, EXIT, NONCE).contains("--scale: 2.00;"));
+        assertTrue(ReaderPage.build(TEXT, TEMPLATE, CSS, a, "https://a.example/", false, 900, EXIT, NONCE).contains("--scale: 2.00;"));
         // Thai digits or a comma never end up in the CSS, whatever the phone's locale
         Locale before = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("th-TH-u-nu-thai"));
-            assertTrue(ReaderPage.build(TEMPLATE, CSS, a, "https://a.example/", false, 110, EXIT, NONCE).contains("--scale: 1.10;"));
+            assertTrue(ReaderPage.build(TEXT, TEMPLATE, CSS, a, "https://a.example/", false, 110, EXIT, NONCE).contains("--scale: 1.10;"));
             Locale.setDefault(Locale.GERMANY);
-            assertTrue(ReaderPage.build(TEMPLATE, CSS, a, "https://a.example/", false, 110, EXIT, NONCE).contains("--scale: 1.10;"));
+            assertTrue(ReaderPage.build(TEXT, TEMPLATE, CSS, a, "https://a.example/", false, 110, EXIT, NONCE).contains("--scale: 1.10;"));
         } finally {
             Locale.setDefault(before);
         }
@@ -175,7 +176,7 @@ public class ReaderPageTest {
 
     @Test public void languageAndDirectionGoOnTheContent() {
         ReaderPage.Article a = new ReaderPage.Article("t", "", "", "", "en-US", "rtl", "<p>x</p>", 1);
-        String html = ReaderPage.build(TEMPLATE, CSS, a, "https://a.example/", false, 100, EXIT, NONCE);
+        String html = ReaderPage.build(TEXT, TEMPLATE, CSS, a, "https://a.example/", false, 100, EXIT, NONCE);
         assertTrue(html.contains("<html lang=\"en-US\""));
         assertTrue(html.contains("<div class=\"content\" lang=\"en-US\" dir=\"rtl\">"));
         html = page(article("t", "", "", "<p>x</p>"));

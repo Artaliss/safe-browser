@@ -61,6 +61,7 @@ final class TabLife {
     void fill(Tab t) {
         t.held = false;
         if (!t.blank) return;
+        act.pages.freshView(t); // a held tab's WebView has the app's page in its history
         String url = act.tabs.urlOf(t);
         t.blank = false;
         // a tab opened out of sight that never got its turn to load holds a new link, not a page to restore
@@ -77,7 +78,7 @@ final class TabLife {
     // then cold-starts. A dead tab goes to sleep instead, keeping its back history and scroll, and only the
     // tab on screen gets a fresh WebView and loads again. When that tab's renderer dies again within
     // CRASH_LOOP_MS of such a reload, reloading once more would most likely end the same way, so the tab
-    // stays blank until the user pulls down or comes back to it.
+    // stays blank, with a page that says so, until the user pulls down, taps its button or comes back to it.
     void rebuildTab(WebView dead, boolean crashed) {
         Tab t = act.tabs.tabOf.get(dead);
         if (t == null || !act.tabs.allTabs().contains(t)) { // not a tab, or already closed
@@ -98,8 +99,7 @@ final class TabLife {
         if (again) t.held = true;
         act.bars.barsTab = null; // the reloaded page gets its bars back, as after a tab switch
         act.tabs.select(t);
-        if (again) act.toast(R.string.crash_again);
-        else if (crashed && !t.held) act.toast(R.string.crash_reload);
+        if (again) act.pages.showHeld(t);
     }
 
     // The tab keeps its url, title, favicon and back history, and its WebView is destroyed so the page and its

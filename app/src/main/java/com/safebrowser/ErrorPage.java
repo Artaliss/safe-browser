@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 /**
  * The Thai pages a tab shows instead of a raw "net::ERR_..." when its page cannot be shown: no internet, a
@@ -19,8 +20,8 @@ import java.util.Map;
  * it into HTML from res/raw/error_page.html. Buttons are safebrowser:// links (AppAction) for the app to catch.
  * A certificate problem never gets a button that opens the page anyway.
  *
- * The WebViewClient.ERROR_* and SslError.SSL_* constants are compile-time ints, so this stays plain Java
- * for unit tests.
+ * The text comes from strings.xml through text (Context.getString in the app). The WebViewClient.ERROR_*,
+ * SslError.SSL_* and R.string values are compile-time ints, so this stays plain Java for unit tests.
  */
 final class ErrorPage {
     enum Kind { OFFLINE, DNS, TIMEOUT, REFUSED, SSL, CLEARTEXT, BLOCKED, HELD, REDIRECT_LOOP, UNSAFE, BAD_URL, GENERIC }
@@ -29,7 +30,7 @@ final class ErrorPage {
 
     private ErrorPage() {}
 
-    /** One button: an AppAction name and its Thai label. The first button of a page is the main one. */
+    /** One button: an AppAction name and its label. The first button of a page is the main one. */
     static final class Button {
         final String action, label;
 
@@ -43,8 +44,8 @@ final class ErrorPage {
     static final class Spec {
         final Kind kind;
         final String url;     // the page that failed, as the tab had it
-        final String title;   // Thai, plain text
-        final String message; // Thai, plain text
+        final String title;   // plain text
+        final String message; // plain text
         final String detail;  // the WebView's own description, for the curious; may be ""
         final List<Button> buttons;
 
@@ -55,6 +56,13 @@ final class ErrorPage {
             this.message = message;
             this.detail = detail == null ? "" : detail;
             this.buttons = Collections.unmodifiableList(buttons);
+        }
+
+        /** The actions this page's buttons may ask for. */
+        List<String> actions() {
+            List<String> names = new ArrayList<>();
+            for (Button b : buttons) names.add(b.action);
+            return names;
         }
     }
 
@@ -98,112 +106,87 @@ final class ErrorPage {
         return description != null && description.toUpperCase(Locale.ROOT).contains("ERR_ABORTED");
     }
 
-    static Spec forLoadError(int errorCode, String description, boolean online, String url) {
+    static Spec forLoadError(IntFunction<String> text, int errorCode, String description, boolean online, String url) {
         Kind kind = classify(errorCode, description, online);
         String host = ReaderPage.host(url), detail = Html.oneLine(description, MAX_DETAIL);
+        Page p = new Page(text, host);
         switch (kind) {
             case OFFLINE:
-                return new Spec(kind, url, "ไม่ได้ต่ออินเทอร์เน็ต",
-                        "เครื่องนี้ยังไม่ได้ต่อเน็ต เปิด Wi-Fi หรือเน็ตมือถือแล้วกดลองใหม่ ถ้าเคยเปิดหน้านี้มาก่อน อาจเปิดจากแคชได้",
-                        detail, buttons(AppAction.CACHE, "เปิดจากแคช", AppAction.RETRY, "ลองใหม่"));
+                return p.spec(kind, url, R.string.error_offline_title, R.string.error_offline_message, detail,
+                        AppAction.CACHE, R.string.error_btn_cache, AppAction.RETRY, R.string.error_btn_retry);
             case DNS:
-                return new Spec(kind, url, "หาเว็บนี้ไม่เจอ",
-                        say("ไม่พบ@ ชื่อเว็บอาจพิมพ์ผิด หรือเว็บปิดไปแล้ว", host),
-                        detail, buttons(AppAction.RETRY, "ลองใหม่"));
+                return p.spec(kind, url, R.string.error_dns_title, R.string.error_dns_message, detail,
+                        AppAction.RETRY, R.string.error_btn_retry);
             case TIMEOUT:
-                return new Spec(kind, url, "เว็บตอบช้าเกินไป",
-                        say("รอ@นานแล้วยังไม่ตอบ เว็บอาจมีคนเข้าเยอะ หรือเน็ตช้าอยู่", host),
-                        detail, buttons(AppAction.RETRY, "ลองใหม่", AppAction.CACHE, "เปิดจากแคช"));
+                return p.spec(kind, url, R.string.error_timeout_title, R.string.error_timeout_message, detail,
+                        AppAction.RETRY, R.string.error_btn_retry, AppAction.CACHE, R.string.error_btn_cache);
             case REFUSED:
-                return new Spec(kind, url, "เชื่อมต่อเว็บไม่ได้",
-                        say("@ไม่รับการเชื่อมต่อ เว็บอาจปิดปรับปรุงอยู่ หรือเน็ตที่ใช้บล็อกเว็บนี้ไว้", host),
-                        detail, buttons(AppAction.RETRY, "ลองใหม่"));
+                return p.spec(kind, url, R.string.error_refused_title, R.string.error_refused_message, detail,
+                        AppAction.RETRY, R.string.error_btn_retry);
             case SSL:
-                return ssl(-1, url, detail);
+                return ssl(text, -1, url, detail);
             case CLEARTEXT:
-                return cleartext(url);
+                return cleartext(text, url);
             case REDIRECT_LOOP:
-                return new Spec(kind, url, "เว็บส่งต่อวนไม่จบ",
-                        say("@ส่งต่อไปหน้าอื่นวนไปมาจนโหลดไม่ได้ ลองใหม่อีกทีภายหลัง", host),
-                        detail, buttons(AppAction.RETRY, "ลองใหม่"));
+                return p.spec(kind, url, R.string.error_redirect_title, R.string.error_redirect_message, detail,
+                        AppAction.RETRY, R.string.error_btn_retry);
             case UNSAFE:
-                return new Spec(kind, url, "เว็บนี้อาจเป็นอันตราย",
-                        say("Google Safe Browsing แจ้งว่า@อาจหลอกเอาข้อมูลหรือปล่อยมัลแวร์ แอปจึงไม่เปิดให้", host),
-                        detail, buttons(AppAction.BACK, "กลับ"));
+                return p.spec(kind, url, R.string.error_unsafe_title, R.string.error_unsafe_message, detail,
+                        AppAction.BACK, R.string.error_btn_back);
             case BAD_URL:
-                return new Spec(kind, url, "เปิดที่อยู่นี้ไม่ได้",
-                        "ที่อยู่เว็บนี้ไม่ถูกต้อง หรือเป็นลิงก์แบบที่แอปเปิดไม่ได้",
-                        detail, buttons(AppAction.BACK, "กลับ"));
+                return p.spec(kind, url, R.string.error_bad_url_title, R.string.error_bad_url_message, detail,
+                        AppAction.BACK, R.string.error_btn_back);
             default:
-                return new Spec(kind, url, "เปิดหน้านี้ไม่ได้", say("โหลด@ไม่สำเร็จ ลองใหม่อีกครั้ง", host),
-                        detail, buttons(AppAction.RETRY, "ลองใหม่"));
+                return p.spec(kind, url, R.string.error_generic_title, R.string.error_generic_message, detail,
+                        AppAction.RETRY, R.string.error_btn_retry);
         }
     }
 
     /** For onReceivedSslError, after handler.cancel(). primaryError is SslError.getPrimaryError(). */
-    static Spec forSsl(int primaryError, String url) {
-        return ssl(primaryError, url, "");
+    static Spec forSsl(IntFunction<String> text, int primaryError, String url) {
+        return ssl(text, primaryError, url, "");
     }
 
-    private static Spec ssl(int primaryError, String url, String detail) {
-        String host = ReaderPage.host(url), why;
+    private static Spec ssl(IntFunction<String> text, int primaryError, String url, String detail) {
+        int why;
         boolean clock = false, wifi = false;
         switch (primaryError) {
-            case SslError.SSL_NOTYETVALID:
-                why = "ใบรับรองความปลอดภัยของ@ยังไม่ถึงวันเริ่มใช้";
-                clock = true;
-                break;
-            case SslError.SSL_EXPIRED:
-                why = "ใบรับรองความปลอดภัยของ@หมดอายุแล้ว";
-                clock = true;
-                break;
-            case SslError.SSL_IDMISMATCH:
-                why = "ใบรับรองที่ได้มาไม่ใช่ของ@ อาจมีคนดักกลางทาง หรือเว็บตั้งค่าผิด";
-                wifi = true;
-                break;
-            case SslError.SSL_UNTRUSTED:
-                why = "ใบรับรองของ@ออกโดยผู้ที่เครื่องนี้ไม่เชื่อถือ";
-                wifi = true;
-                break;
-            case SslError.SSL_DATE_INVALID:
-                why = "วันที่ในใบรับรองของ@ใช้ไม่ได้";
-                clock = true;
-                break;
-            default:
-                why = "เชื่อมต่อแบบเข้ารหัสกับ@ไม่สำเร็จ";
-                wifi = true;
+            case SslError.SSL_NOTYETVALID: why = R.string.error_ssl_not_yet; clock = true; break;
+            case SslError.SSL_EXPIRED: why = R.string.error_ssl_expired; clock = true; break;
+            case SslError.SSL_IDMISMATCH: why = R.string.error_ssl_mismatch; wifi = true; break;
+            case SslError.SSL_UNTRUSTED: why = R.string.error_ssl_untrusted; wifi = true; break;
+            case SslError.SSL_DATE_INVALID: why = R.string.error_ssl_date; clock = true; break;
+            default: why = R.string.error_ssl_failed; wifi = true;
         }
-        String message = say(why, host) + " แอปจึงไม่เปิดหน้านี้ เพราะยืนยันไม่ได้ว่าเป็นเว็บตัวจริง ข้อมูลที่ส่งไปอาจถูกคนอื่นอ่านได้"
-                + (clock ? " ถ้าวันเวลาในเครื่องตั้งไว้ผิด ให้แก้แล้วกดลองใหม่" : "")
-                + (wifi ? " ถ้าใช้ Wi-Fi สาธารณะ อาจต้องล็อกอิน Wi-Fi ก่อนแล้วกดลองใหม่" : "");
+        Page p = new Page(text, ReaderPage.host(url));
+        String message = p.say(why) + " " + text.apply(R.string.error_ssl_why)
+                + (clock ? " " + text.apply(R.string.error_ssl_clock) : "")
+                + (wifi ? " " + text.apply(R.string.error_ssl_wifi) : "");
         // no button opens the page anyway: back first, and a retry for when the clock or the Wi-Fi is fixed
-        return new Spec(Kind.SSL, url, "การเชื่อมต่อไม่ปลอดภัย", message, detail,
-                buttons(AppAction.BACK, "กลับ", AppAction.RETRY, "ลองใหม่"));
+        return new Spec(Kind.SSL, url, text.apply(R.string.error_ssl_title), message, detail,
+                p.buttons(AppAction.BACK, R.string.error_btn_back, AppAction.RETRY, R.string.error_btn_retry));
     }
 
     /** An http:// page, which the app does not load (usesCleartextTraffic is off). */
-    static Spec cleartext(String url) {
-        List<Button> b = new ArrayList<>();
-        if (httpsOf(url) != null) b.add(new Button(AppAction.HTTPS, "เปิดแบบ https"));
-        b.add(new Button(AppAction.BACK, "กลับ"));
-        return new Spec(Kind.CLEARTEXT, url, "หน้านี้ไม่ได้เข้ารหัส",
-                say("@ใช้ http ที่ไม่เข้ารหัส คนในเน็ตเดียวกันดูหรือแก้ข้อมูลระหว่างทางได้ แอปจึงไม่เปิดให้ ถ้าเว็บนี้มีแบบ https ก็ลองเปิดแบบนั้นแทน",
-                        ReaderPage.host(url)), "", b);
+    static Spec cleartext(IntFunction<String> text, String url) {
+        Page p = new Page(text, ReaderPage.host(url));
+        List<Button> b = httpsOf(url) != null
+                ? p.buttons(AppAction.HTTPS, R.string.error_btn_https, AppAction.BACK, R.string.error_btn_back)
+                : p.buttons(AppAction.BACK, R.string.error_btn_back);
+        return new Spec(Kind.CLEARTEXT, url, text.apply(R.string.error_cleartext_title), p.say(R.string.error_cleartext_message), "", b);
     }
 
     /** A page on the user's block list. site is the entry that matched, such as "example.com". */
-    static Spec blocked(String url, String site) {
-        String name = site == null || site.isEmpty() ? ReaderPage.host(url) : site;
-        return new Spec(Kind.BLOCKED, url, "คุณบล็อกเว็บนี้ไว้",
-                say("@อยู่ในรายการเว็บที่คุณบล็อกไว้ แอปเลยไม่เปิดให้", name), "",
-                buttons(AppAction.BACK, "กลับ", AppAction.UNBLOCK, "เลิกบล็อกเว็บนี้"));
+    static Spec blocked(IntFunction<String> text, String url, String site) {
+        Page p = new Page(text, site == null || site.isEmpty() ? ReaderPage.host(url) : site);
+        return p.spec(Kind.BLOCKED, url, R.string.error_blocked_title, R.string.error_blocked_message, "",
+                AppAction.BACK, R.string.error_btn_back, AppAction.UNBLOCK, R.string.error_btn_unblock);
     }
 
     /** A tab whose page lost its renderer twice in a row, so the app stopped loading it. */
-    static Spec held(String url) {
-        return new Spec(Kind.HELD, url, "หน้านี้ค้างบ่อย",
-                "หน้านี้ล่มไปสองครั้งในเวลาไม่กี่วินาที แอปเลยหยุดโหลดไว้ก่อน จะได้ไม่ค้างทั้งแอป กดโหลดใหม่เมื่ออยากลองอีกครั้ง",
-                "", buttons(AppAction.RETRY, "โหลดใหม่", AppAction.CLOSE, "ปิดแท็บนี้"));
+    static Spec held(IntFunction<String> text, String url) {
+        return new Page(text, "").spec(Kind.HELD, url, R.string.error_held_title, R.string.error_held_message, "",
+                AppAction.RETRY, R.string.error_btn_reload, AppAction.CLOSE, R.string.error_btn_close);
     }
 
     /**
@@ -235,15 +218,31 @@ final class ErrorPage {
         return url != null && url.regionMatches(true, 0, "http://", 0, 7) ? "https://" + url.substring(7) : null;
     }
 
-    // Puts the host where the message has '@': " example.com " between Thai words, or "เว็บนี้" when there is no host.
-    private static String say(String message, String host) {
-        String h = host == null ? "" : Html.oneLine(host, 80);
-        return message.replace("@", h.isEmpty() ? "เว็บนี้" : " " + h + " ").replaceAll(" {2,}", " ").trim();
-    }
+    // The text of one page, with the host it is about.
+    private static final class Page {
+        private final IntFunction<String> text;
+        private final String host;
 
-    private static List<Button> buttons(String... actionThenLabel) {
-        List<Button> list = new ArrayList<>();
-        for (int i = 0; i < actionThenLabel.length; i += 2) list.add(new Button(actionThenLabel[i], actionThenLabel[i + 1]));
-        return list;
+        Page(IntFunction<String> text, String host) {
+            this.text = text;
+            this.host = host == null ? "" : Html.oneLine(host, 80);
+        }
+
+        // A message with the host in its %1$s: " example.com " between Thai words, or "เว็บนี้" when there is none.
+        String say(int message) {
+            String who = host.isEmpty() ? text.apply(R.string.error_this_site) : " " + host + " ";
+            return String.format(Locale.ROOT, text.apply(message), who).replaceAll(" {2,}", " ").trim();
+        }
+
+        Spec spec(Kind kind, String url, int title, int message, String detail, Object... actionThenLabel) {
+            return new Spec(kind, url, text.apply(title), say(message), detail, buttons(actionThenLabel));
+        }
+
+        List<Button> buttons(Object... actionThenLabel) {
+            List<Button> list = new ArrayList<>();
+            for (int i = 0; i < actionThenLabel.length; i += 2)
+                list.add(new Button((String) actionThenLabel[i], text.apply((Integer) actionThenLabel[i + 1])));
+            return list;
+        }
     }
 }

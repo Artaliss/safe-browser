@@ -5,7 +5,9 @@
  */
 
 :root {
-  color-scheme: light;
+  /* "dark" in here too: in the app's dark mode WebView darkens any page that says it is light only, and
+     that would undo a light reader picked on purpose. The colours below stay light all the same. */
+  color-scheme: light dark;
   --bg: #faf9f6;
   --fg: #202124;
   --muted: #5f6368;

@@ -119,6 +119,11 @@ final class Menus {
         add(m, act.getString(R.string.download), () -> act.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
         add(m, act.getString(R.string.menu_find), act.find::openFind);
         add(m, act.getString(R.string.menu_translate), this::chooseTranslate);
+        // page tools: Thai in one tap, reload or stop, reader mode and text size (Reader, TextSizes, AppPages)
+        if (canTranslate(url) && !act.pages.showing(act.web)) add(m, act.getString(R.string.menu_translate_thai), () -> translate(url, "th"));
+        if (act.progress.getVisibility() == View.VISIBLE) add(m, act.getString(R.string.menu_stop), this::stop);
+        else add(m, act.getString(R.string.menu_reload), () -> act.pages.reload(tab));
+        if (!act.reader.addItems(m)) act.textSizes.addItem(m);
         add(m, act.getString(R.string.image_search), act.images::chooseImageSearch);
 
         Menu page = m.addSubMenu(act.getString(R.string.menu_page));
@@ -157,7 +162,7 @@ final class Menus {
     // Whole-page translation through Google's translate proxy (pages come back on *.translate.goog)
     private void chooseTranslate() {
         String url = act.web.getUrl();
-        if (url == null || !isWeb(Uri.parse(url))) return;
+        if (!canTranslate(url)) return;
         Locale thai = new Locale("th");
         String[] names = new String[LANGS.length];
         for (int i = 0; i < LANGS.length; i++) {
@@ -166,10 +171,27 @@ final class Menus {
         }
         new AlertDialog.Builder(act)
                 .setTitle(R.string.translate_title)
-                .setItems(names, (d, i) -> act.guard.appLoad(act.web, "https://translate.google.com/translate?sl=auto&tl="
-                        + LANGS[i] + "&u=" + Uri.encode(url)))
+                .setItems(names, (d, i) -> translate(url, LANGS[i]))
                 .setNegativeButton(R.string.cancel, null)
                 .show();
+    }
+
+    // a page that Google's proxy already translated comes from *.translate.goog, and it has nothing to translate again
+    private static boolean canTranslate(String url) {
+        if (url == null || !isWeb(Uri.parse(url))) return false;
+        String host = Uri.parse(url).getHost();
+        return host != null && !host.endsWith(".translate.goog");
+    }
+
+    private void translate(String url, String lang) {
+        act.guard.appLoad(act.web, "https://translate.google.com/translate?sl=auto&tl=" + lang + "&u=" + Uri.encode(url));
+    }
+
+    // the menu's "หยุดโหลด": the bar and the pull-down spinner go at once, as the page stops where it is
+    private void stop() {
+        act.web.stopLoading();
+        act.progress.setVisibility(View.GONE);
+        act.pull.setRefreshing(false);
     }
 
     private void chooseDark() {

@@ -3,6 +3,7 @@ package com.safebrowser;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.IntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -106,6 +107,7 @@ final class ReaderPage {
      * The reader page as one HTML string, for loadDataWithBaseURL with the article's own address as base
      * (images that check the referring site then still load).
      *
+     * @param text     Context.getString in the app, for the link back and the title of an untitled article
      * @param template res/raw/reader.html
      * @param css      res/raw/reader_style.css
      * @param pageUrl  the page the article came from; its host stands in when the article names no site
@@ -114,8 +116,8 @@ final class ReaderPage {
      * @param exitHref where "กลับไปหน้าเว็บ" goes, normally AppAction.url(AppAction.READER_EXIT, token, pageUrl)
      * @param nonce    from Html.newNonce(), new for every page
      */
-    static String build(String template, String css, Article a, String pageUrl, boolean dark, int size,
-                        String exitHref, String nonce) {
+    static String build(IntFunction<String> text, String template, String css, Article a, String pageUrl, boolean dark,
+                        int size, String exitHref, String nonce) {
         if (css.toLowerCase(Locale.ROOT).contains("</style"))
             throw new IllegalArgumentException("reader_style.css would end its style element");
         Map<String, String> v = new HashMap<>();
@@ -124,12 +126,13 @@ final class ReaderPage {
         v.put("scale", String.format(Locale.ROOT, "%.2f", clampSize(size) / 100.0));
         v.put("theme", dark ? "dark" : "light");
         v.put("lang", a.lang.isEmpty() ? "th" : a.lang);
-        v.put("title", Html.escape(a.title.isEmpty() ? "บทความ" : a.title));
+        v.put("title", Html.escape(a.title.isEmpty() ? text.apply(R.string.reader_untitled) : a.title));
         String site = a.siteName.isEmpty() ? host(pageUrl) : a.siteName;
         v.put("site", Html.escape(site));
         v.put("byline", a.byline.isEmpty() || a.byline.equals(site) ? ""
                 : "<p class=\"byline\" dir=\"auto\">" + Html.escape(a.byline) + "</p>");
         v.put("exit", Html.escape(exitHref));
+        v.put("exitLabel", Html.escape(text.apply(R.string.reader_exit)));
         v.put("contentAttrs", (a.lang.isEmpty() ? "" : " lang=\"" + a.lang + "\"")
                 + (a.dir.isEmpty() ? "" : " dir=\"" + a.dir + "\""));
         v.put("content", a.content);

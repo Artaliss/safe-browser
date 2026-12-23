@@ -200,10 +200,6 @@
     <string name="js_leave_title">ออกจาก %1$s ไหม</string>
     <string name="js_mute">ไม่ต้องแสดงกล่องจากหน้านี้อีก</string>
 
-    <!-- Tabs that crash -->
-    <string name="crash_reload">หน้าเว็บนี้ค้างจนปิดไป เลยโหลดให้ใหม่</string>
-    <string name="crash_again">หน้าเว็บนี้ค้างซ้ำอีก เลยหยุดโหลดไว้ ดึงหน้าลงเพื่อลองใหม่</string>
-
     <!-- Updates -->
     <string name="update_downloading_note">โหลดเสร็จแล้วจะมีแจ้งเตือน แตะแจ้งเตือนนั้นเพื่อติดตั้ง ถ้าไฟล์ที่ได้ไม่ใช่อัปเดตของแอปนี้ แอปจะลบทิ้งให้</string>
     <string name="update_downloading">กำลังโหลดอัปเดต</string>
@@ -222,4 +218,62 @@
     <string name="update_other_app">เป็นแอปอื่น (%1$s)</string>
     <string name="update_not_apk">เปิดเป็นแอปไม่ได้</string>
     <string name="update_bad_file">ไฟล์อัปเดตไม่ถูกต้อง เลยลบทิ้งแล้ว: %1$s</string>
+
+    <!-- Error pages, reader mode, text size, reload and stop (ErrorPage, AppPages, Reader, TextSizes).
+         Messages with %1$s get the site's host there, with spaces around it, or error_this_site. -->
+    <string name="error_this_site">เว็บนี้</string>
+    <string name="error_btn_retry">ลองใหม่</string>
+    <string name="error_btn_cache">เปิดจากแคช</string>
+    <string name="error_btn_back">กลับ</string>
+    <string name="error_btn_https">เปิดแบบ https</string>
+    <string name="error_btn_unblock">เลิกบล็อกเว็บนี้</string>
+    <string name="error_btn_reload">โหลดใหม่</string>
+    <string name="error_btn_close">ปิดแท็บนี้</string>
+    <string name="error_offline_title">ไม่ได้ต่ออินเทอร์เน็ต</string>
+    <string name="error_offline_message">เครื่องนี้ยังไม่ได้ต่อเน็ต เปิด Wi-Fi หรือเน็ตมือถือแล้วกดลองใหม่ ถ้าเคยเปิดหน้านี้มาก่อน อาจเปิดจากแคชได้</string>
+    <string name="error_dns_title">หาเว็บนี้ไม่เจอ</string>
+    <string name="error_dns_message">ไม่พบ%1$s ชื่อเว็บอาจพิมพ์ผิด หรือเว็บปิดไปแล้ว</string>
+    <string name="error_timeout_title">เว็บตอบช้าเกินไป</string>
+    <string name="error_timeout_message">รอ%1$sนานแล้วยังไม่ตอบ เว็บอาจมีคนเข้าเยอะ หรือเน็ตช้าอยู่</string>
+    <string name="error_refused_title">เชื่อมต่อเว็บไม่ได้</string>
+    <string name="error_refused_message">%1$sไม่รับการเชื่อมต่อ เว็บอาจปิดปรับปรุงอยู่ หรือเน็ตที่ใช้บล็อกเว็บนี้ไว้</string>
+    <string name="error_redirect_title">เว็บส่งต่อวนไม่จบ</string>
+    <string name="error_redirect_message">%1$sส่งต่อไปหน้าอื่นวนไปมาจนโหลดไม่ได้ ลองใหม่อีกทีภายหลัง</string>
+    <string name="error_unsafe_title">เว็บนี้อาจเป็นอันตราย</string>
+    <string name="error_unsafe_message">Google Safe Browsing แจ้งว่า%1$sอาจหลอกเอาข้อมูลหรือปล่อยมัลแวร์ แอปจึงไม่เปิดให้</string>
+    <string name="error_bad_url_title">เปิดที่อยู่นี้ไม่ได้</string>
+    <string name="error_bad_url_message">ที่อยู่เว็บนี้ไม่ถูกต้อง หรือเป็นลิงก์แบบที่แอปเปิดไม่ได้</string>
+    <string name="error_generic_title">เปิดหน้านี้ไม่ได้</string>
+    <string name="error_generic_message">โหลด%1$sไม่สำเร็จ ลองใหม่อีกครั้ง</string>
+    <string name="error_ssl_title">การเชื่อมต่อไม่ปลอดภัย</string>
+    <string name="error_ssl_not_yet">ใบรับรองความปลอดภัยของ%1$sยังไม่ถึงวันเริ่มใช้</string>
+    <string name="error_ssl_expired">ใบรับรองความปลอดภัยของ%1$sหมดอายุแล้ว</string>
+    <string name="error_ssl_mismatch">ใบรับรองที่ได้มาไม่ใช่ของ%1$s อาจมีคนดักกลางทาง หรือเว็บตั้งค่าผิด</string>
+    <string name="error_ssl_untrusted">ใบรับรองของ%1$sออกโดยผู้ที่เครื่องนี้ไม่เชื่อถือ</string>
+    <string name="error_ssl_date">วันที่ในใบรับรองของ%1$sใช้ไม่ได้</string>
+    <string name="error_ssl_failed">เชื่อมต่อแบบเข้ารหัสกับ%1$sไม่สำเร็จ</string>
+    <string name="error_ssl_why">แอปจึงไม่เปิดหน้านี้ เพราะยืนยันไม่ได้ว่าเป็นเว็บตัวจริง ข้อมูลที่ส่งไปอาจถูกคนอื่นอ่านได้</string>
+    <string name="error_ssl_clock">ถ้าวันเวลาในเครื่องตั้งไว้ผิด ให้แก้แล้วกดลองใหม่</string>
+    <string name="error_ssl_wifi">ถ้าใช้ Wi-Fi สาธารณะ อาจต้องล็อกอิน Wi-Fi ก่อนแล้วกดลองใหม่</string>
+    <string name="error_cleartext_title">หน้านี้ไม่ได้เข้ารหัส</string>
+    <string name="error_cleartext_message">%1$sใช้ http ที่ไม่เข้ารหัส คนในเน็ตเดียวกันดูหรือแก้ข้อมูลระหว่างทางได้ แอปจึงไม่เปิดให้ ถ้าเว็บนี้มีแบบ https ก็ลองเปิดแบบนั้นแทน</string>
+    <string name="error_blocked_title">คุณบล็อกเว็บนี้ไว้</string>
+    <string name="error_blocked_message">%1$sอยู่ในรายการเว็บที่คุณบล็อกไว้ แอปเลยไม่เปิดให้</string>
+    <string name="error_held_title">หน้านี้ค้างบ่อย</string>
+    <string name="error_held_message">หน้านี้ล่มไปสองครั้งในเวลาไม่กี่วินาที แอปเลยหยุดโหลดไว้ก่อน จะได้ไม่ค้างทั้งแอป กดโหลดใหม่เมื่ออยากลองอีกครั้ง</string>
+    <string name="reader_exit">กลับไปหน้าเว็บ</string>
+    <string name="reader_untitled">บทความ</string>
+    <string name="reader_none">หน้านี้ไม่มีบทความให้อ่าน</string>
+    <string name="menu_reader">โหมดอ่าน</string>
+    <string name="menu_reader_exit">ออกจากโหมดอ่าน</string>
+    <string name="menu_reader_theme">สีพื้นโหมดอ่าน</string>
+    <string name="reader_theme_app">ตามแอป</string>
+    <string name="reader_theme_light">สว่าง</string>
+    <string name="reader_theme_dark">มืด</string>
+    <string name="menu_text_size">ขนาดตัวอักษร (%1$s%%)</string>
+    <string name="text_size_site">ขนาดตัวอักษรของ %1$s</string>
+    <string name="text_size_reader">ขนาดตัวอักษรในโหมดอ่าน</string>
+    <string name="menu_reload">โหลดใหม่</string>
+    <string name="menu_stop">หยุดโหลด</string>
+    <string name="menu_translate_thai">แปลเป็นไทย</string>
 </resources>

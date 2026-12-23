@@ -38,6 +38,10 @@ Loading pages
   blocks them, asks about them or opens them. `RedirectRules` makes the decisions in plain Java.
 - `Fingers`: where the finger is on a page and which links are under it, which the guard reads as the
   user's pick.
+- `AppPages`: the pages the app writes into a tab (Thai error pages, a held tab, the reader page) and their
+  `safebrowser://` buttons (docs/safebrowser-scheme.md). `ErrorPage` and `PageRules` decide in plain Java.
+- `Reader`: reader mode. `ReaderPage` and `HtmlSanitizer` build the page from Readability's result.
+- `TextSizes`: the text size picked for each site. `SiteTextSize` keeps the sizes.
 
 Blocking and hiding
 
@@ -66,8 +70,8 @@ Updates
 
 ## Threads
 
-Everything runs on the main thread except `Blocker.intercept` and the service-worker client, which run on
-the network thread. They touch only collections made for that: `blocker.requested` (concurrent maps),
+Everything runs on the main thread except `Blocker.intercept`, `AppPages.serve` and `blockedPage`, and the
+service-worker client, which run on the network thread. `AppPages` keeps its pages in a map it locks. They touch only collections made for that: `blocker.requested` (concurrent maps),
 `guard.posted` and `guard.appLoads` (synchronized weak maps), the user's list (a concurrent set) and
 `tellSoon`. Anything they need to do on screen goes through `act.ui`. File work for history and
 snapshots runs on `MainActivity.IO`, one job at a time.
