@@ -139,6 +139,10 @@ final class Menus {
         if (hidden > 0) add(ads, act.getString(R.string.menu_hidden, String.valueOf(hidden)), act.hider::showHidden);
         add(ads, act.getString(R.string.menu_requested), act.blockDialogs::showRequested);
         add(ads, act.getString(R.string.blocked_title), act.blockDialogs::showBlocked);
+        // the ad lists: what they blocked on this page, the switch for this site, and an update by hand
+        add(ads, act.getString(R.string.lists_page_count, String.valueOf(act.blocker.blockedOnPage(act.web))), act.blockDialogs::showRequested);
+        if (url != null && isWeb(Uri.parse(url))) add(ads, act.getString(act.blocker.listsOff(url) ? R.string.lists_site_on : R.string.lists_site_off), () -> act.blocker.toggleLists(url));
+        add(ads, act.getString(R.string.lists_update, act.blocker.listsCheckedText()), act.blocker::updateListsNow);
 
         Menu settings = m.addSubMenu(act.getString(R.string.menu_settings));
         add(settings, act.getString(R.string.dark_mode), this::chooseDark);

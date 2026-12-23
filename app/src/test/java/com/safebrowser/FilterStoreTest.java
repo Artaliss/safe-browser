@@ -221,6 +221,24 @@ public class FilterStoreTest {
         assertTrue(s.hosts().blocks("exoclick.com"));
     }
 
+    // the app reads the built-in list on the main thread and the saved lists later; an update that comes first
+    // must still use the saved ETags rather than fetch every list whole
+    @Test public void updateBeforeTheSavedListsAreRead() {
+        store().update(false);
+        now += FilterStore.CHECK_EVERY;
+        server.asked.clear();
+        FilterStore s = new FilterStore(dir, SOURCES, server, () -> now, psl);
+        s.loadBuiltin(new ByteArrayInputStream(BUILTIN.getBytes(StandardCharsets.UTF_8)));
+        assertTrue(s.hosts().blocks("exoclick.com"));
+        assertFalse(s.hosts().blocks("ads.example.net"));
+        s.update(false);
+        assertEquals(Arrays.asList(HOSTS.url + " \"h1\"", ADBLOCK.url + " \"a1\""), server.asked);
+        assertTrue(s.hosts().blocks("ads.example.net"));
+        s.loadSaved(); // what the IO thread does after
+        assertTrue(s.hosts().blocks("ads.example.net"));
+        assertTrue(s.hosts().blocks("exoclick.com"));
+    }
+
     @Test public void sizeCap() throws IOException {
         InputStream endless = new InputStream() {
             @Override public int read() {

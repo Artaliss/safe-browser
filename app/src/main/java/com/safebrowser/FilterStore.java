@@ -110,6 +110,7 @@ final class FilterStore {
     private final PublicSuffix psl;
     private final Object lock = new Object(); // one load or update at a time
     private final AtomicBoolean queued = new AtomicBoolean();
+    private boolean loaded; // loadSaved has run; guarded by lock
 
     private volatile FilterSet builtin = FilterSet.EMPTY;
     private volatile FilterSet current = FilterSet.EMPTY;
@@ -138,26 +139,38 @@ final class FilterStore {
         return current.hosts;
     }
 
-    /**
-     * Startup: reads the built-in list, then the saved lists if there are any. Until this returns, {@link #current}
-     * has whatever was there before (nothing on a fresh start, then the built-in hosts).
-     */
+    /** Startup, both steps at once: {@link #loadBuiltin} and then {@link #loadSaved}. */
     void load(InputStream builtinList) {
-        synchronized (lock) {
-            long now = clock.getAsLong();
-            FilterSet b = FilterSet.EMPTY;
-            if (builtinList != null) {
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(builtinList, StandardCharsets.UTF_8))) {
-                    b = FilterSet.parse(r, psl, now, null);
-                } catch (IOException ignored) {
-                }
+        loadBuiltin(builtinList);
+        loadSaved();
+    }
+
+    /**
+     * Reads the built-in list, a few dozen lines, and uses it until {@link #loadSaved} has run. Quick enough for
+     * the main thread, so the first pages after a start are never left with no rules.
+     */
+    void loadBuiltin(InputStream builtinList) {
+        FilterSet b = FilterSet.EMPTY;
+        if (builtinList != null) {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(builtinList, StandardCharsets.UTF_8))) {
+                b = FilterSet.parse(r, psl, clock.getAsLong(), null);
+            } catch (IOException ignored) {
             }
+        }
+        synchronized (lock) {
             builtin = b;
             if (current == FilterSet.EMPTY) current = b;
+        }
+    }
+
+    /** Reads the lists saved by the last update (about 2 MB) and puts them in use with the built-in list. */
+    void loadSaved() {
+        synchronized (lock) {
+            loaded = true;
             state = readState();
             FilterSet lists = readOrNull(combinedFile());
-            if (lists == null) lists = mergeParts(now); // combined.bin lost or from an older format; the parts may still be fine
-            current = lists == null ? b : FilterSet.merge(Arrays.asList(b, lists), lists.builtAt);
+            if (lists == null) lists = mergeParts(clock.getAsLong()); // combined.bin lost or from an older format; the parts may still be fine
+            if (lists != null) current = FilterSet.merge(Arrays.asList(builtin, lists), lists.builtAt);
         }
     }
 
@@ -219,6 +232,8 @@ final class FilterStore {
      */
     Result update(boolean force) {
         synchronized (lock) {
+            // without the saved state every list looks new and would be fetched whole
+            if (!loaded) loadSaved();
             long now = clock.getAsLong();
             Properties st = new Properties();
             st.putAll(state);

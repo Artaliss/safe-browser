@@ -62,7 +62,7 @@ final class PageClient extends WebViewClient {
             // with no hop seen before it, the first page is the link itself, so it counts as the user's pick
             if (!url.startsWith("about:") && act.guard.follow(view, p, url, p.hops > 0)) {
                 p.landed = url;
-                act.blocker.clearRequested(view);
+                act.blocker.pageStarted(view, url);
             }
             return;
         }
@@ -79,7 +79,7 @@ final class PageClient extends WebViewClient {
         if (act.guard.landing.remove(view)) view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // see land()
         if (tab != null) act.jsDialogs.dialogCount.remove(tab); // a new page gets a fresh allowance of alerts
         if (view == act.web && !act.bar.hasFocus()) act.bar.setText(url);
-        act.blocker.clearRequested(view);
+        act.blocker.pageStarted(view, url);
     }
 
     @Override

@@ -37,7 +37,12 @@ final class HideRules {
 
     // the style sheet for a site: the common rules, then the site's own, skipping any that aren't safe
     static String css(JSONArray selectors) {
-        StringBuilder css = new StringBuilder(GENERIC_CSS);
+        return css(selectors, true);
+    }
+
+    // common is false on a site where the user turned the ad lists off
+    static String css(JSONArray selectors, boolean common) {
+        StringBuilder css = new StringBuilder(common ? GENERIC_CSS : "");
         for (int i = 0; i < selectors.length(); i++) if (safeSelector(selectors.optString(i))) css.append(selectors.optString(i)).append(HIDE);
         return css.toString();
     }

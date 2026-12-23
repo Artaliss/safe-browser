@@ -33,7 +33,7 @@ final class BlockDialogs {
         String[] rows = new String[hosts.size()];
         for (int i = 0; i < rows.length; i++) {
             String h = hosts.get(i);
-            String tag = act.blocker.isUserBlocked(h) ? "🚫 " : act.blocker.lists.isAd(h) ? "🛡 " : "";
+            String tag = act.blocker.isUserBlocked(h) ? "🚫 " : act.blocker.lists.isAd(h, site) ? "🛡 " : "";
             rows[i] = tag + h + "  (" + seen.get(h) + ")";
         }
         AlertDialog.Builder d = new AlertDialog.Builder(act)
@@ -48,7 +48,7 @@ final class BlockDialogs {
                         .setPositiveButton(R.string.ok, null).show();
                 return;
             }
-            if (act.blocker.lists.isAd(h)) {
+            if (act.blocker.lists.isAd(h, site)) {
                 act.toast(R.string.requested_already_listed);
                 return;
             }

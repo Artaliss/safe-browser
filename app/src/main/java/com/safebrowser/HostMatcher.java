@@ -61,7 +61,7 @@ final class HostMatcher {
 
     /**
      * Whether a request to {@code host} is blocked. {@code pageSite} is the registrable domain of the page making the
-     * request (see MainActivity.baseDomain), or null when it isn't known. A rule marked third-party skips requests
+     * request (see Hosts.baseDomain), or null when it isn't known. A rule marked third-party skips requests
      * that stay on the page's own site, so a list that blocks a movie site's ads elsewhere still lets the site itself
      * load. With no page, third-party rules block like the others.
      */
