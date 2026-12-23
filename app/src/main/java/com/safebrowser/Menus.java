@@ -149,10 +149,7 @@ final class Menus {
         if (url != null && isWeb(Uri.parse(url))) add(ads, act.getString(act.blocker.listsOff(url) ? R.string.lists_site_on : R.string.lists_site_off), () -> act.blocker.toggleLists(url));
         add(ads, act.getString(R.string.lists_update, act.blocker.listsCheckedText()), act.blocker::updateListsNow);
 
-        Menu settings = m.addSubMenu(act.getString(R.string.menu_settings));
-        add(settings, act.getString(R.string.dark_mode), this::chooseDark);
-        add(settings, act.getString(R.string.menu_video_search), act.full::chooseVideoSearch);
-        add(settings, act.getString(R.string.menu_check_update, String.valueOf(act.updater.installedVersion())), () -> act.updater.checkUpdate(true));
+        add(m, act.getString(R.string.settings_title), act.settings::show); // dark mode, video search and the rest are in there
         p.show();
     }
 
@@ -198,7 +195,7 @@ final class Menus {
         act.pull.setRefreshing(false);
     }
 
-    private void chooseDark() {
+    void chooseDark() {
         new AlertDialog.Builder(act)
                 .setTitle(R.string.dark_mode)
                 .setSingleChoiceItems(new String[]{act.getString(R.string.dark_system), act.getString(R.string.dark_on), act.getString(R.string.dark_off)}, act.prefs.getInt("dark", 0), (d, i) -> {

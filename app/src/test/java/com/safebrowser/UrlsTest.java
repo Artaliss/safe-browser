@@ -52,4 +52,67 @@ public class UrlsTest {
         assertEquals("https://a.com/", Urls.noFragment("https://a.com/"));
         assertEquals("", Urls.noFragment("#only"));
     }
+
+    @Test public void searchTemplates() {
+        assertEquals("https://duckduckgo.com/?q=a%20b", Urls.searchUrl(Urls.DUCKDUCKGO, "a b"));
+        assertEquals("https://www.bing.com/search?q=%E0%B8%81", Urls.searchUrl(Urls.BING, "ก"));
+        // every %s gets the words, and a % in the words can't make a new one
+        assertEquals("https://s.example/x?q=50%25s&again=50%25s", Urls.searchUrl("https://s.example/x?q=%s&again=%s", "50%s"));
+        // a template the app can't use searches Google
+        assertEquals("https://www.google.com/search?q=x", Urls.searchUrl("javascript:alert(%s)", "x"));
+        assertEquals("https://www.google.com/search?q=x", Urls.searchUrl(null, "x"));
+        assertEquals("https://duckduckgo.com/?q=hello%20world", Urls.toUrl("hello world", Urls.DUCKDUCKGO));
+        assertEquals("https://example.com", Urls.toUrl("example.com", Urls.DUCKDUCKGO));
+    }
+
+    @Test public void whatMakesATemplate() {
+        assertTrue(Urls.isSearchTemplate(Urls.GOOGLE));
+        assertTrue(Urls.isSearchTemplate(Urls.DUCKDUCKGO));
+        assertTrue(Urls.isSearchTemplate(Urls.BING));
+        assertTrue(Urls.isSearchTemplate("http://192.168.1.5:8080/search?q=%s"));
+        assertTrue(Urls.isSearchTemplate("https://s.example/%s"));
+        assertFalse(Urls.isSearchTemplate("https://s.example/search?q=")); // no %s
+        assertFalse(Urls.isSearchTemplate("https://%s.example/")); // %s in the host
+        assertFalse(Urls.isSearchTemplate("ftp://s.example/?q=%s"));
+        assertFalse(Urls.isSearchTemplate("javascript:x('%s')"));
+        assertFalse(Urls.isSearchTemplate("https://s.example/?q=%s and more"));
+        assertFalse(Urls.isSearchTemplate("https:///?q=%s"));
+        assertFalse(Urls.isSearchTemplate(null));
+    }
+
+    @Test public void isSearchMatchesToUrl() {
+        assertTrue(Urls.isSearch("hello world"));
+        assertTrue(Urls.isSearch("localhost"));
+        assertFalse(Urls.isSearch("example.com"));
+        assertFalse(Urls.isSearch(" https://a b "));
+    }
+
+    @Test public void typedWebAddresses() {
+        assertEquals("https://example.com", Urls.typedWebUrl(" example.com "));
+        assertEquals("http://example.com/a", Urls.typedWebUrl("http://example.com/a"));
+        assertEquals("HTTPS://Example.com", Urls.typedWebUrl("HTTPS://Example.com"));
+        assertNull(Urls.typedWebUrl("hello world"));
+        assertNull(Urls.typedWebUrl("javascript:alert(1)"));
+        assertNull(Urls.typedWebUrl("https://"));
+        assertNull(Urls.typedWebUrl(""));
+        assertNull(Urls.typedWebUrl("https://a.com/x y"));
+    }
+
+    @Test public void homePages() {
+        assertTrue(Urls.isHomePage(Urls.DEFAULT_HOME));
+        assertTrue(Urls.isHomePage("about:blank"));
+        assertTrue(Urls.isHomePage("https://news.example/today"));
+        assertFalse(Urls.isHomePage("example.com")); // stored with its https://
+        assertFalse(Urls.isHomePage("file:///sdcard/a.html"));
+        assertFalse(Urls.isHomePage("javascript:alert(1)"));
+        assertFalse(Urls.isHomePage(null));
+    }
+
+    @Test public void isWebText() {
+        assertTrue(Urls.isWebText("https://a.com/"));
+        assertTrue(Urls.isWebText("HTTP://a.com/"));
+        assertFalse(Urls.isWebText("data:text/html,x"));
+        assertFalse(Urls.isWebText("http:/a"));
+        assertFalse(Urls.isWebText(null));
+    }
 }

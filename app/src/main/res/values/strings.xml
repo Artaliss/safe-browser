@@ -75,7 +75,6 @@
     <string name="translate_title">แปลหน้านี้เป็น</string>
     <string name="menu_check_update">เช็กอัปเดต (build %1$s)</string>
     <string name="menu_video_search">ค้นหาภาพตอนดูวิดีโอ</string>
-    <string name="menu_settings">ตั้งค่า ›</string>
     <string name="menu_requested">เว็บที่หน้านี้โหลด (หาตัวโฆษณา)</string>
     <string name="menu_hidden">โฆษณาที่ซ่อนในเว็บนี้ (%1$s)</string>
     <string name="menu_pick_ad">แตะเลือกโฆษณาที่จะซ่อน</string>
@@ -305,4 +304,77 @@
     <string name="tab_search_hint">ค้นหาจากชื่อหรือที่อยู่เว็บ</string>
     <string name="tab_search_close">ปิดการค้นหาแท็บ</string>
     <string name="tab_search_none">ไม่เจอแท็บที่ตรงกับคำค้น</string>
+
+    <!-- Address bar suggestions (AddressBar) -->
+    <string name="bar_hint_engine">ค้นหาด้วย %1$s หรือพิมพ์ URL</string>
+    <string name="suggest_search">ค้นหา \"%1$s\"</string>
+    <string name="suggest_go">ไปที่ %1$s</string>
+    <string name="suggest_switch_tab">สลับไปแท็บ · %1$s</string>
+
+    <!-- Searching history, and adding, editing and moving bookmarks (Library) -->
+    <string name="history_search_hint">ค้นหาในประวัติ (ชื่อหรือ URL)</string>
+    <string name="history_search_none">ไม่เจอในประวัติ</string>
+    <string name="bookmark_add">เพิ่มบุ๊กมาร์ก</string>
+    <string name="bookmark_edit_title">แก้ไขบุ๊กมาร์ก</string>
+    <string name="bookmark_edit">แก้ไข</string>
+    <string name="bookmark_up">ย้ายขึ้น</string>
+    <string name="bookmark_down">ย้ายลง</string>
+    <string name="bookmark_delete">ลบ</string>
+    <string name="bookmark_drag">ลากเพื่อย้าย</string>
+    <string name="bookmark_saved">บันทึกแล้ว</string>
+    <string name="bookmark_title_hint">ชื่อ</string>
+    <string name="bookmark_url_hint">ที่อยู่เว็บ (URL)</string>
+    <string name="bookmark_folder_hint">โฟลเดอร์ (เว้นว่างได้)</string>
+    <string name="bookmark_folder_heading">📁 %1$s</string>
+    <string name="bookmark_folder_rename">เปลี่ยนชื่อโฟลเดอร์</string>
+    <string name="bookmark_folder_remove">เลิกใช้โฟลเดอร์นี้ (บุ๊กมาร์กยังอยู่)</string>
+    <string name="web_address_bad">ต้องเป็นที่อยู่เว็บ เช่น example.com</string>
+    <string name="save">บันทึก</string>
+
+    <!-- The settings screen (Settings) -->
+    <string name="settings_title">ตั้งค่า</string>
+    <string name="settings_section_browsing">การท่องเว็บ</string>
+    <string name="settings_section_screen">หน้าจอ</string>
+    <string name="settings_section_data">ข้อมูล</string>
+    <string name="settings_section_app">แอป</string>
+    <string name="settings_search">เครื่องมือค้นหา</string>
+    <string name="settings_home">หน้าแรก</string>
+    <string name="settings_custom">กำหนดเอง…</string>
+    <string name="settings_search_custom">เครื่องมือค้นหาที่กำหนดเอง</string>
+    <string name="settings_search_custom_note" formatted="false">ใส่ที่อยู่หน้าผลการค้นหา โดยใส่ %s ไว้ตรงที่คำค้นหาจะไปอยู่ เช่น https://search.example/?q=%s</string>
+    <string name="settings_search_bad" formatted="false">ต้องขึ้นต้นด้วย https:// และมี %s ตรงที่คำค้นหาจะไปอยู่</string>
+    <string name="settings_home_default">Google (ค่าเริ่มต้น)</string>
+    <string name="settings_home_blank">หน้าว่าง</string>
+    <string name="settings_home_this">หน้าที่เปิดอยู่ (%1$s)</string>
+    <string name="settings_home_custom">หน้าแรกที่กำหนดเอง</string>
+
+    <!-- Backup to a file and restore from one (Backup) -->
+    <string name="backup_export">สำรองข้อมูลลงไฟล์</string>
+    <string name="backup_export_summary">แท็บ กลุ่ม บุ๊กมาร์ก เว็บที่บล็อก โฆษณาที่ซ่อน และการตั้งค่า</string>
+    <string name="backup_export_note">ใครได้ไฟล์นี้ไปก็เปิดดูแท็บ บุ๊กมาร์ก และเว็บที่คุณบล็อกได้ เก็บไว้ในที่ที่ไว้ใจได้</string>
+    <string name="backup_with_history">ใส่ประวัติการเข้าเว็บด้วย</string>
+    <string name="backup_pick_place">เลือกที่เก็บไฟล์</string>
+    <string name="backup_saved">สำรองข้อมูลแล้ว</string>
+    <string name="backup_save_failed">บันทึกไฟล์ไม่ได้</string>
+    <string name="backup_no_picker">ไม่มีแอปให้เลือกไฟล์</string>
+    <string name="backup_import">กู้คืนจากไฟล์สำรอง</string>
+    <string name="backup_import_summary">จะบอกก่อนว่าแทนที่อะไรบ้าง แล้วค่อยถาม</string>
+    <string name="backup_not_ours">ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Safe Browser</string>
+    <string name="backup_too_new">ไฟล์นี้มาจาก Safe Browser รุ่นที่ใหม่กว่า อัปเดตแอปก่อนแล้วค่อยกู้คืน</string>
+    <string name="backup_broken">ไฟล์สำรองนี้เสียบางส่วน เลยยังไม่ได้กู้คืนอะไร</string>
+    <string name="backup_empty">ไฟล์สำรองนี้ไม่มีข้อมูล</string>
+    <string name="backup_read_failed">อ่านไฟล์ไม่ได้</string>
+    <string name="backup_import_ask">แทนที่ข้อมูลด้วยไฟล์สำรอง?</string>
+    <string name="backup_made_on">ไฟล์นี้สำรองไว้เมื่อ %1$s</string>
+    <string name="backup_will_replace">ที่จะถูกแทนที่:</string>
+    <string name="backup_line">%1$s: ตอนนี้มี %2$s ในไฟล์มี %3$s</string>
+    <string name="backup_line_kept">%1$s: ไฟล์นี้ไม่มี เลยคงของเดิมไว้</string>
+    <string name="backup_line_settings">การตั้งค่า: ใช้ค่าจากไฟล์ %1$s ค่า</string>
+    <string name="backup_line_value">%1$s: %2$s</string>
+    <string name="backup_tabs_groups">%1$s (%2$s กลุ่ม)</string>
+    <string name="backup_part_tabs">แท็บ</string>
+    <string name="backup_part_hidden">โฆษณาที่ซ่อนไว้</string>
+    <string name="backup_no_undo">ของเดิมที่ถูกแทนที่จะเอากลับมาไม่ได้</string>
+    <string name="backup_replace">แทนที่</string>
+    <string name="backup_restored">กู้คืนจากไฟล์สำรองแล้ว</string>
 </resources>

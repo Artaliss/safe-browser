@@ -9,20 +9,71 @@ final class Urls {
     private Urls() {
     }
 
-    static final String HOME = "https://www.google.com/";
-    private static final String SEARCH = "https://www.google.com/search?q=";
+    static final String DEFAULT_HOME = "https://www.google.com/";
+    // The home page new tabs open. Settings.load sets it to the user's choice before the tabs are restored,
+    // and again when the choice changes, so the places that open a new tab don't each have to read prefs.
+    static String HOME = DEFAULT_HOME;
+    static final String BLANK = "about:blank";
+
+    // search engines the settings offer: a URL with %s where the search words go
+    static final String GOOGLE = "https://www.google.com/search?q=%s";
+    static final String DUCKDUCKGO = "https://duckduckgo.com/?q=%s";
+    static final String BING = "https://www.bing.com/search?q=%s";
 
     static boolean isWeb(Uri u) {
         return "http".equals(u.getScheme()) || "https".equals(u.getScheme());
     }
 
-    // What the address bar loads for the text typed into it: a URL as it is, something that looks like a
-    // domain over https, and anything else as a Google search.
+    // isWeb for text that never went through Uri
+    static boolean isWebText(String s) {
+        return s != null && (s.regionMatches(true, 0, "http://", 0, 7) || s.regionMatches(true, 0, "https://", 0, 8));
+    }
+
     static String toUrl(String input) {
+        return toUrl(input, GOOGLE);
+    }
+
+    // What the address bar loads for the text typed into it: a URL as it is, something that looks like a
+    // domain over https, and anything else as a search with the given template (see searchUrl).
+    static String toUrl(String input, String search) {
         String t = input.trim();
         if (t.matches("(?i)https?://.*")) return t;
-        if (!t.contains(" ") && t.matches("[^/]+\\.[a-zA-Z]{2,}(/.*)?")) return "https://" + t;
-        return SEARCH + encode(t);
+        if (looksLikeDomain(t)) return "https://" + t;
+        return searchUrl(search, t);
+    }
+
+    private static boolean looksLikeDomain(String t) {
+        return !t.contains(" ") && t.matches("[^/]+\\.[a-zA-Z]{2,}(/.*)?");
+    }
+
+    // true when toUrl would search for the text instead of opening it
+    static boolean isSearch(String input) {
+        String t = input.trim();
+        return !t.matches("(?i)https?://.*") && !looksLikeDomain(t);
+    }
+
+    // The template with each %s replaced by the encoded words. A template that isn't usable searches Google.
+    static String searchUrl(String template, String words) {
+        if (!isSearchTemplate(template)) template = GOOGLE;
+        return template.replace("%s", encode(words));
+    }
+
+    // A search URL the user may set: http or https, a host, then %s somewhere after the host, and no spaces.
+    static boolean isSearchTemplate(String t) {
+        return t != null && t.length() <= 2048 && t.matches("(?i)https?://[^/?#%\\s]+[/?#]\\S*%s\\S*");
+    }
+
+    // A web address typed into a form (a bookmark, the home page): one with http or https as it is, one that
+    // looks like a domain over https. Anything else, a search for instance, gives null.
+    static String typedWebUrl(String input) {
+        String t = input.trim();
+        if (t.isEmpty() || t.contains(" ")) return null;
+        if (t.matches("(?i)https?://[^/?#\\s]+.*")) return t;
+        return looksLikeDomain(t) ? "https://" + t : null;
+    }
+
+    static boolean isHomePage(String s) {
+        return BLANK.equals(s) || (isWebText(s) && typedWebUrl(s) != null);
     }
 
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();

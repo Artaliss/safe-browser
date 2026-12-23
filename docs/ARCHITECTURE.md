@@ -68,7 +68,14 @@ Screens and dialogs
 - `Snackbar`: the bar at the bottom for a message that needs more time than a toast, or a button
   (`act.snack.show(text)`, or `show(text, button, action)`). Short notes stay toasts.
 - `Menus`: the main menu and the long-press menu.
-- `Library`: bookmarks, history (`History` stores it) and clearing data.
+- `AddressBar`: the list under the address bar while the user types. `Suggest` ranks open tabs, bookmarks
+  and history against the typed words in plain Java; the candidates are gathered when the bar gets focus,
+  so a key press only filters what is in memory. A pick loads through `guard.appLoad`, like typed text.
+- `Library`: the bookmark screen (add, edit, folders, drag to reorder), the history screen with its search
+  field, and clearing data. `History` stores the history and `Bookmarks` the bookmark format.
+- `Settings`: the settings screen, the search engine and the home page (see "Settings" below).
+- `Backup`: export to one JSON file and import from one through the system file picker, so the app needs
+  no storage permission. `BackupFile` holds the format and checks a file before anything is replaced.
 - `BlockDialogs`: the "sites this page loaded" and "blocked sites" screens.
 - `JsDialogs`: alert, confirm, prompt and leave-page boxes from pages.
 - `FindBar`: find in page.
@@ -95,7 +102,7 @@ a thread of its own and which swaps in the new rules in one step. `AppPages` kee
 locks. They touch only collections made for that: `blocker.requested` (concurrent maps),
 `guard.posted` and `guard.appLoads` (synchronized weak maps), the user's list (a concurrent set) and
 `tellSoon`. Anything they need to do on screen goes through `act.ui`. File work for history and
-snapshots runs on `MainActivity.IO`, one job at a time.
+snapshots runs on `MainActivity.IO`, one job at a time, and so does reading and writing a backup file.
 
 ## Page scripts
 
@@ -103,6 +110,23 @@ Every script the app puts into pages is a file in `app/src/main/res/raw/*.js`. `
 once per process, drops its leading comment lines and keeps the rest as it is. CI runs `node --check` on
 every file in the `check` job. `res/raw/keep.xml` stops resource shrinking from removing them, since
 they are read by id at run time.
+
+## Settings
+
+`Settings.rows()` lists the settings screen in order: `heading(r, R.string.x)` starts a section and
+`row(r, R.string.title, summary, tap)` adds a setting. `summary` gives the line under the title (what is
+set now) or null, and `tap` is any `Runnable`, usually a method of the part that owns the setting that
+opens its own dialog. The screen reads every summary again when it comes back into view, so a row shows
+the new value as soon as that dialog closes, without the dialog knowing about the screen. To add a setting:
+
+1. Add a `row(...)` line to the section it belongs in, or a new `heading(...)` block for a new area. A
+   part with several settings can keep its own block, so changes made in parallel touch different lines.
+2. If the setting is kept in prefs, add its key and a check of its value to `BackupFile.SETTINGS`, so
+   backups carry it.
+
+The search engine is a URL template with `%s` for the words (`Urls.searchUrl`). The home page is in
+`Urls.HOME`, which `Settings.load` sets before the tabs are restored, so the places that open a new tab
+read it without going to prefs.
 
 ## Text
 
@@ -113,8 +137,8 @@ strings to its own section. That keeps changes made in parallel on separate line
 
 `app/src/test` runs on the JVM with no Android: host matching and the Public Suffix List, the ad lists'
 parser, matcher, compiled file and updater (against a fake server), `Urls`, `RedirectRules`, `SavedTabs`,
-`RecentlyClosed`, `TabOrder`, `TabFilter`, `History`, `HideRules`, `VideoShape` and the scripts' comment
-stripping.
+`RecentlyClosed`, `TabOrder`, `TabFilter`, `History`, `HideRules`, `VideoShape`, the scripts' comment
+stripping, suggestion ranking (`Suggest`), `Bookmarks`, and the backup format with its checks (`BackupFile`).
 `unitTests.returnDefaultValues` is off, so a test that reaches an Android stub fails instead of getting
 zeros back. Logic that should be tested belongs in one of these plain classes, not in a part that
 needs `act`.

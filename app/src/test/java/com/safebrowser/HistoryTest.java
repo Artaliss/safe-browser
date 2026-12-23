@@ -71,4 +71,13 @@ public class HistoryTest {
         assertEquals(History.MAX_TEXT, v.title.length());
         assertEquals(History.MAX_TEXT, v.url.length());
     }
+
+    @Test public void searchMatchesTitleAndUrlWordByWord() {
+        History.Visit v = new History.Visit("ข่าวกีฬา วันนี้", "https://News.example/sport", 1);
+        assertTrue(History.matches(v, ""));
+        assertTrue(History.matches(v, "กีฬา"));
+        assertTrue(History.matches(v, "news"));
+        assertTrue(History.matches(v, " SPORT  วันนี้ "));
+        assertFalse(History.matches(v, "sport เมื่อวาน"));
+    }
 }

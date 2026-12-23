@@ -102,6 +102,9 @@ public class MainActivity extends Activity {
     final TextSizes textSizes = new TextSizes(this);
     final Snackbar snack = new Snackbar(this);
     final UndoClose closed = new UndoClose(this);
+    final AddressBar address = new AddressBar(this);
+    final Settings settings = new Settings(this);
+    final Backup backup = new Backup(this);
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -140,7 +143,7 @@ public class MainActivity extends Activity {
 
         bar.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_GO || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                guard.appLoad(web, toUrl(bar.getText().toString()));
+                guard.appLoad(web, toUrl(bar.getText().toString(), settings.search()));
                 hideKeyboard(bar);
                 web.requestFocus();
                 return true;
@@ -150,6 +153,8 @@ public class MainActivity extends Activity {
         switcher.setupTabViews();
         findViewById(R.id.menu).setOnClickListener(menus::showMenu);
         find.setupFind();
+        address.setup();
+        settings.load(); // the home page, before restoreTabs may open it
 
         tabs.restoreTabs();
         Set<Long> ids = new HashSet<>();
@@ -240,6 +245,8 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null); // settle and cap checks, restTabs, closing untouched popups
         if (guard.redirectAsk != null && guard.redirectAsk.isShowing()) guard.redirectAsk.dismiss();
+        address.hideSuggestions();
+        settings.close();
         full.exitFullscreen();
         for (Tab t : tabs.allTabs()) tabs.dropView(t);
         // hidden popups and jump checks, plus any WebView discard() queued for destroying on the handler emptied above
@@ -275,6 +282,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
         if (req == REQ_IMAGE && result == RESULT_OK && data != null && data.getData() != null) images.imagePicked(data.getData());
+        backup.onResult(req, result, data);
         if (req == REQ_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             fileCallback = null;
@@ -310,7 +318,8 @@ public class MainActivity extends Activity {
 
     // Back, first match wins: the app's own screens over the page close first, then the page goes back.
     void back() {
-        if (picker.pickerBar != null) picker.stopPicker();
+        if (address.suggestionsShowing()) address.hideSuggestions();
+        else if (picker.pickerBar != null) picker.stopPicker();
         else if (images.cropLayer != null) images.closeCrop();
         else if (full.customView != null) full.exitFullscreen();
         else if (switcher.groupOverlay.getVisibility() == View.VISIBLE) switcher.closeGroupSheet();

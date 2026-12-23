@@ -56,6 +56,12 @@ final class Hider {
         act.prefs.edit().putString("hidden", all.toString()).apply();
     }
 
+    // every site's rules at once, from a backup
+    void replaceRules(JSONObject all) {
+        hiddenCache = all;
+        act.prefs.edit().putString("hidden", all.toString()).apply();
+    }
+
     // false when the rule is refused (see HideRules.safeSelector)
     boolean addHidden(String url, String selector) {
         if (!HideRules.safeSelector(selector)) return false;
