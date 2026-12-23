@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!--
+  Reader mode page. ReaderPage.build() fills the double-brace slots: text is escaped, the article body
+  has been through HtmlSanitizer, and the nonce is new for every page.
+  The policy below lets nothing run: no scripts at all, styles only from the two blocks that carry the
+  nonce (so style attributes are ignored too), images over https or data:, no frames, forms or base.
+-->
+<html lang="{{lang}}" class="{{theme}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'nonce-{{nonce}}'; img-src https: data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style nonce="{{nonce}}">
+{{css}}
+</style>
+<style nonce="{{nonce}}">
+:root { --scale: {{scale}}; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <a class="exit" href="{{exit}}">กลับไปหน้าเว็บ</a>
+  <span class="site" dir="auto">{{site}}</span>
+</header>
+<main>
+<article>
+<h1 dir="auto">{{title}}</h1>
+{{byline}}
+<div class="content"{{contentAttrs}}>
+{{content}}
+</div>
+</article>
+</main>
+</body>
+</html>
