@@ -127,13 +127,16 @@ public class MainActivity extends Activity {
     private static final int BLUE = 0xFF1A73E8;
     Tab cur; // current tab
     WebView web; // cur's WebView; select() keeps the two in step
-    FrameLayout frame, fullscreen;
+    FrameLayout frame;
+    private FrameLayout fullscreen;
     SwipeRefreshLayout pull;
-    EditText bar, findText;
+    EditText bar;
+    private EditText findText;
     private TextView findCount;
     private View findBar;
     private Button tabCount;
-    private View switcher, groupSelected, groupOverlay, groupBar, removeZone, groupDot;
+    private View switcher, groupSelected, groupOverlay, removeZone, groupDot;
+    private View groupBar;
     private TextView switcherTitle;
     private EditText groupName;
     private RecyclerView tabGrid, groupGrid;
@@ -153,11 +156,12 @@ public class MainActivity extends Activity {
     }, "io"));
     boolean docStart; // WebView can add scripts at document start
     Scripts scripts; // what the app puts into pages, from res/raw
-    private String startScript, cleanScript; // see onCreate
+    String startScript, cleanScript; // see onCreate
     private boolean dark;
 
     private ValueCallback<Uri[]> fileCallback;
-    private View customView, cropLayer, pickerBar;
+    private View customView;
+    private View cropLayer;
 
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
     // this activity; the work starts in onCreate.
@@ -166,6 +170,8 @@ public class MainActivity extends Activity {
     final Fingers fingers = new Fingers(this);
     final Guard guard = new Guard(this);
     final Blocker blocker = new Blocker(this);
+    final Hider hider = new Hider(this);
+    final Picker picker = new Picker(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
     private WebChromeClient.CustomViewCallback customCallback;
@@ -1438,7 +1444,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
-                applyHidden(view, url); // a new document: it needs the rules even when they are the same as before
+                hider.applyHidden(view, url); // a new document: it needs the rules even when they are the same as before
             }
 
             @Override
@@ -1619,7 +1625,7 @@ public class MainActivity extends Activity {
 
     // What a tab does once its page has finished loading.
     void pageDone(WebView view, String url) {
-        applyHidden(view, url, false);
+        hider.applyHidden(view, url, false);
         if (view == web && !bar.hasFocus()) bar.setText(url);
         Tab tab = tabs.tabOf.get(view);
         if (tab != null) tab.loadingUntil = 0;
@@ -1686,7 +1692,7 @@ public class MainActivity extends Activity {
             String x = String.valueOf(fingers.touchX), y = String.valueOf(fingers.touchY);
             ((WebView) v).evaluateJavascript(scripts.adAt + "(" + x + "," + y + ")",
                     r -> {
-                        if ("true".equals(r)) startPickerAt(fingers.touchX, fingers.touchY);
+                        if ("true".equals(r)) picker.startPickerAt(fingers.touchX, fingers.touchY);
                     });
         }
     }
@@ -1722,7 +1728,7 @@ public class MainActivity extends Activity {
             }
         }
         names.add("ซ่อนโฆษณาตรงนี้");
-        acts.add(() -> startPickerAt(x, y));
+        acts.add(() -> picker.startPickerAt(x, y));
         if (img != null) {
             names.add("เปิดรูปในแท็บใหม่");
             acts.add(() -> tabs.newTab(img, tabs.groupOf(cur), true));
@@ -2151,9 +2157,9 @@ public class MainActivity extends Activity {
         Menu ads = m.addSubMenu("โฆษณา / บล็อก ›");
         add(ads, "เอาสิ่งที่บังจอออก", () -> web.evaluateJavascript(scripts.uncoverAll,
                 n -> toast("0".equals(n) ? "ไม่เจออะไรบังจอ" : "เอาออกแล้ว " + n + " ชิ้น")));
-        add(ads, "แตะเลือกโฆษณาที่จะซ่อน", this::startPicker);
-        int hidden = hiddenFor(web.getUrl()).length();
-        if (hidden > 0) add(ads, "โฆษณาที่ซ่อนในเว็บนี้ (" + hidden + ")", this::showHidden);
+        add(ads, "แตะเลือกโฆษณาที่จะซ่อน", picker::startPicker);
+        int hidden = hider.hiddenFor(web.getUrl()).length();
+        if (hidden > 0) add(ads, "โฆษณาที่ซ่อนในเว็บนี้ (" + hidden + ")", hider::showHidden);
         add(ads, "เว็บที่หน้านี้โหลด (หาตัวโฆษณา)", this::showRequested);
         add(ads, "เว็บที่บล็อกไว้", this::showBlocked);
 
@@ -2310,151 +2316,6 @@ public class MainActivity extends Activity {
                     .show();
         });
         d.show();
-    }
-
-    // ---- tap-to-hide element picker (like uBlock's element picker) ----
-
-    private void startPicker() {
-        if (pickerBar != null || web.getUrl() == null || !isWeb(Uri.parse(web.getUrl()))) return;
-        WebView target = web;
-        target.evaluateJavascript(scripts.picker, null);
-        float d = getResources().getDisplayMetrics().density;
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackgroundColor(0xEE202124);
-        bar.setClickable(true);
-        TextView hint = new TextView(this);
-        hint.setText("แตะโฆษณาที่จะซ่อน ถ้ากรอบเล็กไปให้กด \"ขยายกรอบ\"");
-        hint.setTextColor(0xFFFFFFFF);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), 0);
-        bar.addView(hint);
-        LinearLayout row = new LinearLayout(this);
-        Button cancel = new Button(this), grow = new Button(this), hide = new Button(this);
-        cancel.setText("ยกเลิก");
-        grow.setText("ขยายกรอบ");
-        hide.setText("ซ่อน");
-        cancel.setOnClickListener(v -> stopPicker());
-        grow.setOnClickListener(v -> target.evaluateJavascript("window.__sbP&&__sbP.grow()", null));
-        hide.setOnClickListener(v -> target.evaluateJavascript("window.__sbP?__sbP.sel():''", json -> {
-            String sel = unquote(json);
-            if (sel.isEmpty()) {
-                toast("แตะโฆษณาบนหน้าเว็บก่อน");
-                return;
-            }
-            if (!addHidden(target.getUrl(), sel)) {
-                toast("ซ่อนส่วนนี้ไม่ได้ ลองแตะเลือกใหม่");
-                return;
-            }
-            stopPicker();
-            applyHidden(target, target.getUrl());
-            toast("ซ่อนแล้ว เข้าเว็บนี้ครั้งหน้าก็จะไม่เห็นอีก");
-        }));
-        for (Button b : new Button[]{cancel, grow, hide}) row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bar.addView(row);
-        pickerBar = bar;
-        ((ViewGroup) findViewById(android.R.id.content)).addView(bar, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-    }
-
-    // long-press entry: open the picker with the pressed element already boxed
-    private void startPickerAt(float x, float y) {
-        startPicker();
-        web.evaluateJavascript("window.__sbP&&__sbP.pick(" + x + "," + y + ")", null);
-    }
-
-    void stopPicker() {
-        if (pickerBar == null) return;
-        ((ViewGroup) pickerBar.getParent()).removeView(pickerBar);
-        pickerBar = null;
-        for (Tab t : tabs.allTabs()) if (t.view != null) t.view.evaluateJavascript("window.__sbP&&__sbP.stop()", null);
-    }
-
-    // evaluateJavascript hands strings back JSON-quoted
-    private static String unquote(String json) {
-        try {
-            return new JSONArray("[" + json + "]").optString(0, "");
-        } catch (JSONException e) {
-            return "";
-        }
-    }
-
-    private JSONObject hiddenCache; // the "hidden" pref, parsed once
-
-    JSONObject hiddenRules() {
-        if (hiddenCache == null) {
-            try {
-                hiddenCache = new JSONObject(prefs.getString("hidden", "{}"));
-            } catch (JSONException e) {
-                hiddenCache = new JSONObject();
-            }
-        }
-        return hiddenCache;
-    }
-
-    private JSONArray hiddenFor(String url) {
-        JSONArray a = hiddenRules().optJSONArray(siteOf(url));
-        return a == null ? new JSONArray() : a;
-    }
-
-    private void setHiddenFor(String url, JSONArray selectors) {
-        JSONObject all = hiddenRules();
-        try {
-            if (selectors.length() == 0) all.remove(siteOf(url));
-            else all.put(siteOf(url), selectors);
-        } catch (JSONException ignored) {
-        }
-        prefs.edit().putString("hidden", all.toString()).apply();
-    }
-
-    // false when the rule is refused (see HideRules.safeSelector)
-    private boolean addHidden(String url, String selector) {
-        if (!HideRules.safeSelector(selector)) return false;
-        JSONArray a = hiddenFor(url);
-        for (int i = 0; i < a.length(); i++) if (selector.equals(a.optString(i))) return true;
-        setHiddenFor(url, a.put(selector));
-        return true;
-    }
-
-    // the hidden rules each WebView's page got last, with its URL, so pageDone can skip sending them again
-    private final Map<WebView, String> appliedCss = new WeakHashMap<>();
-
-    private void applyHidden(WebView view, String url) {
-        applyHidden(view, url, true);
-    }
-
-    // One <style> per page, rewritten when its rules change, so removed rules disappear too. always is false for
-    // the second call on the same document (pageDone after onPageCommitVisible), which is skipped when nothing changed.
-    private void applyHidden(WebView view, String url, boolean always) {
-        if (url == null || !isWeb(Uri.parse(url))) return;
-        String css = HideRules.css(hiddenFor(url));
-        String done = url + "\n" + css;
-        if (!always && done.equals(appliedCss.get(view))) return;
-        appliedCss.put(view, done);
-        if (!docStart) view.evaluateJavascript(cleanScript, null); // where it can't go in at document start
-        blocker.tellBlocked(view);
-        view.evaluateJavascript(scripts.hideStyle + "(" + JSONObject.quote(css) + ")", null);
-    }
-
-    private void showHidden() {
-        String url = web.getUrl();
-        JSONArray a = hiddenFor(url);
-        String[] rules = new String[a.length()];
-        for (int i = 0; i < rules.length; i++) rules[i] = a.optString(i);
-        new AlertDialog.Builder(this)
-                .setTitle("โฆษณาที่ซ่อนใน " + siteOf(url))
-                .setItems(rules, (d, i) -> {
-                    a.remove(i);
-                    setHiddenFor(url, a);
-                    applyHidden(web, url);
-                    toast("เลิกซ่อนแล้ว");
-                })
-                .setNeutralButton("เลิกซ่อนทั้งหมด", (d, i) -> {
-                    setHiddenFor(url, new JSONArray());
-                    applyHidden(web, url);
-                })
-                .setNegativeButton("ปิด", null)
-                .show();
     }
 
     // ---- bookmarks & history (stored as JSON arrays of [title, url]) ----
@@ -2706,7 +2567,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (pickerBar != null) stopPicker();
+        if (picker.pickerBar != null) picker.stopPicker();
         else if (cropLayer != null) closeCrop();
         else if (customView != null) exitFullscreen();
         else if (groupOverlay.getVisibility() == View.VISIBLE) closeGroupSheet();

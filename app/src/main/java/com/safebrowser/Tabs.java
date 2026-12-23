@@ -152,7 +152,7 @@ final class Tabs {
     void select(Tab t) {
         if (t != act.cur) { // fullscreen video and the ad picker belong to the tab being left
             act.exitFullscreen();
-            act.stopPicker();
+            act.picker.stopPicker();
         }
         if (act.cur != null && act.cur != t && allTabs().contains(act.cur)) act.snapshot(act.cur);
         // A tab a link opened closes on back only while the user moves along links and back. Picking some

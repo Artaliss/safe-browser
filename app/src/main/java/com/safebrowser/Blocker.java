@@ -110,7 +110,7 @@ final class Blocker {
         String version = Hosts.psl == null ? "" : Hosts.psl.version;
         if (version.equals(act.prefs.getString("pslVersion", null))) return;
         JSONArray hosts = BlockList.migrate(act.load("blocklist"));
-        JSONObject bySite = HideRules.bySite(act.hiddenRules());
+        JSONObject bySite = HideRules.bySite(act.hider.hiddenRules());
         act.prefs.edit().putString("blocklist", hosts.toString()).putString("hidden", bySite.toString())
                 .putString("pslVersion", version).apply();
     }
