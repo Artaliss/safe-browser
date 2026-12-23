@@ -109,7 +109,6 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
 import com.safebrowser.RedirectRules.Nav;
@@ -131,16 +130,11 @@ public class MainActivity extends Activity {
 
     private static final String[] GROUP_COLOR_NAMES = {"เทา", "น้ำเงิน", "แดง", "เหลือง", "เขียว", "ชมพู", "ม่วง", "ฟ้า", "ส้ม"};
     private static final int BLUE = 0xFF1A73E8;
-
-    // switcher order: each entry is a lone Tab or a Group of them
-    private final List<Object> entries = new ArrayList<>();
-    private Tab cur; // current tab
-    private WebView web; // cur's WebView; select() keeps the two in step
-    // the tab each live WebView belongs to; WebView callbacks only get the WebView
-    private final Map<WebView, Tab> tabOf = new HashMap<>();
-    private FrameLayout frame, fullscreen;
-    private SwipeRefreshLayout pull;
-    private EditText bar, findText;
+    Tab cur; // current tab
+    WebView web; // cur's WebView; select() keeps the two in step
+    FrameLayout frame, fullscreen;
+    SwipeRefreshLayout pull;
+    EditText bar, findText;
     private TextView findCount;
     private View findBar;
     private Button tabCount;
@@ -149,16 +143,12 @@ public class MainActivity extends Activity {
     private EditText groupName;
     private RecyclerView tabGrid, groupGrid;
     private LinearLayout groupStrip;
-    private Group openGroup; // group whose sheet is showing
+    Group openGroup; // group whose sheet is showing
     private boolean selecting;
-    private final List<Object> selected = new ArrayList<>();
-    private ThumbCache thumbs; // switcher snapshots (see snapshot)
-    private ProgressBar progress;
+    final List<Object> selected = new ArrayList<>();
+    ThumbCache thumbs; // switcher snapshots (see snapshot)
+    ProgressBar progress;
     private SharedPreferences prefs;
-    // the open tabs live in a prefs file of their own, so saving them doesn't rewrite bookmarks and the rest
-    private SharedPreferences tabPrefs;
-    private String savedTabs; // the tab list as last written, so an unchanged list isn't written again
-    private int savedTab = -1;
     private History history; // see history()
     // file work for snapshots and history, one job at a time in order, at background priority so it never
     // competes with scrolling; shared by every activity instance
@@ -174,11 +164,10 @@ public class MainActivity extends Activity {
     // host -> request count for the page each WebView is showing, filled from the network thread. It stays keyed
     // by WebView: the network thread can't read tabOf, the counts belong to the page in that WebView, and a
     // popup's counts carry over when it becomes a tab.
-    private final Map<WebView, Map<String, Integer>> requested = new ConcurrentHashMap<>();
+    final Map<WebView, Map<String, Integer>> requested = new ConcurrentHashMap<>();
 
     private ValueCallback<Uri[]> fileCallback;
     private View customView, cropLayer, pickerBar;
-    private final Map<Tab, Tab> openedFrom = new HashMap<>(); // tab opened by a link -> the tab with that link
     private float touchX, touchY; // last finger-down point on the page, in CSS pixels, for long-press hiding
     private boolean pullOk; // this touch started at the top of the page and of any scrolling box under the finger
     private int touchSeq;
@@ -188,6 +177,10 @@ public class MainActivity extends Activity {
     private boolean asking() {
         return redirectAsk != null && redirectAsk.isShowing();
     }
+
+    // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
+    // this activity; the work starts in onCreate.
+    final Tabs tabs = new Tabs(this);
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     // WebViews that follow a link's hops out of sight before anything is shown (see openPopup and checkJump)
@@ -288,9 +281,9 @@ public class MainActivity extends Activity {
         cleanScript = scripts.adClean + "(" + new JSONArray(lists.ads) + ")";
         startScript = cleanScript + ";" + scripts.topCheck;
         thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
-        tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
-        if (!tabPrefs.contains("tabs") && prefs.contains("tabs")) { // older versions kept the tab list in the main prefs file
-            tabPrefs.edit().putString("tabs", prefs.getString("tabs", "[]")).putInt("tab", prefs.getInt("tab", 0)).commit();
+        tabs.tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
+        if (!tabs.tabPrefs.contains("tabs") && prefs.contains("tabs")) { // older versions kept the tab list in the main prefs file
+            tabs.tabPrefs.edit().putString("tabs", prefs.getString("tabs", "[]")).putInt("tab", prefs.getInt("tab", 0)).commit();
             prefs.edit().remove("tabs").remove("tab").apply();
         }
 
@@ -317,9 +310,9 @@ public class MainActivity extends Activity {
         findViewById(R.id.findnext).setOnClickListener(v -> web.findNext(true));
         findViewById(R.id.findclose).setOnClickListener(v -> closeFind());
 
-        restoreTabs();
+        tabs.restoreTabs();
         Set<Long> ids = new HashSet<>();
-        for (Tab t : allTabs()) ids.add(t.id);
+        for (Tab t : tabs.allTabs()) ids.add(t.id);
         thumbs.keepOnly(ids, this::refreshCards); // snapshots of tabs closed in another run go
         Bundle page = saved == null ? null : saved.getBundle("page"); // the tab on screen when Android killed the app
         if (page != null && cur.blank) cur.state = page;
@@ -494,7 +487,7 @@ public class MainActivity extends Activity {
     private void handleIntent(Intent intent) {
         // http and https only: another app could hand over javascript:, file: or intent: links too
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null && isWeb(intent.getData()))
-            newTab(intent.getData().toString());
+            tabs.newTab(intent.getData().toString());
     }
 
     @Override
@@ -517,19 +510,9 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         inBackground = true;
-        saveTabs();
+        tabs.saveTabs();
         if (history != null) history.flush();
         thumbs.flush(); // so the cards still have pictures if Android ends the app in the background
-    }
-
-    // Writes the open tabs, unless they are exactly what was written last time.
-    private void saveTabs() {
-        String tabs = SavedTabs.write(entries, this::urlOf, MainActivity::pageTitle);
-        int at = allTabs().indexOf(cur);
-        if (tabs.equals(savedTabs) && at == savedTab) return;
-        tabPrefs.edit().putString("tabs", tabs).putInt("tab", at).apply();
-        savedTabs = tabs;
-        savedTab = at;
     }
 
     // Out of sight the app keeps the tab on screen loaded but paused, so a quick look at a chat app doesn't
@@ -571,7 +554,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacksAndMessages(null); // settle and cap checks, restTabs, closing untouched popups
         if (redirectAsk != null && redirectAsk.isShowing()) redirectAsk.dismiss();
         exitFullscreen();
-        for (Tab t : allTabs()) dropView(t);
+        for (Tab t : tabs.allTabs()) tabs.dropView(t);
         // hidden popups and jump checks, plus any WebView discard() queued for destroying on the handler emptied above
         Set<WebView> left = new HashSet<>(pending.keySet());
         ViewGroup content = findViewById(android.R.id.content);
@@ -612,57 +595,6 @@ public class MainActivity extends Activity {
         p.recycle();
     }
 
-    // ---- tabs & tab groups ----
-
-    private List<Tab> allTabs() {
-        List<Tab> out = new ArrayList<>();
-        for (Object e : entries) out.addAll(tabsOf(e));
-        return out;
-    }
-
-    private static List<Tab> tabsOf(Object entry) {
-        return entry instanceof Group ? ((Group) entry).tabs : Collections.singletonList((Tab) entry);
-    }
-
-    private Group groupOf(Tab t) {
-        for (Object e : entries) if (e instanceof Group && ((Group) e).tabs.contains(t)) return (Group) e;
-        return null;
-    }
-
-    // the tab's WebView holds its page, so the WebView knows its url and title better than the Tab does
-    private static boolean live(Tab t) {
-        return t.view != null && !t.blank;
-    }
-
-    // "" when the page has no title (yet)
-    private static String pageTitle(Tab t) {
-        String title = live(t) ? t.view.getTitle() : t.title;
-        return title == null ? "" : title;
-    }
-
-    private String titleOf(Tab t) {
-        String title = pageTitle(t);
-        return title.isEmpty() ? urlOf(t) : title;
-    }
-
-    private String urlOf(Tab t) {
-        String url = live(t) ? t.view.getUrl() : null;
-        if (url == null) url = t.url; // a new tab knows where it is going before its first page starts
-        return url == null || url.isEmpty() ? HOME : url;
-    }
-
-    private static String groupTitle(Group g) {
-        return g.name.isEmpty() ? g.tabs.size() + " แท็บ" : g.name;
-    }
-
-    // first colour no open group uses yet, like Chrome
-    private int nextColor() {
-        List<Integer> used = new ArrayList<>();
-        for (Object e : entries) if (e instanceof Group) used.add(((Group) e).color);
-        for (int c : Group.COLORS) if (!used.contains(c)) return c;
-        return Group.COLORS[used.size() % Group.COLORS.length];
-    }
-
     // until onResume a tab that should wake waits, so a renderer Android just killed isn't refilled in the background
     private boolean inBackground = true;
     // Besides the tab on screen, the KEEP_LIVE tabs used last stay loaded (paused), so flipping between a few
@@ -679,58 +611,23 @@ public class MainActivity extends Activity {
     private static final long LOAD_MS = 30_000;
     // a tab on screen whose renderer dies again this soon after the last such reload stays blank (see rebuildTab)
     private static final long CRASH_LOOP_MS = 10_000;
-    private Tab shown; // the tab wake() last brought on screen
-    private final List<Tab> recent = new ArrayList<>(); // tabs the user left, most recent first; at most KEEP_LIVE
-    private final List<Tab> busy = new ArrayList<>(); // pages kept for typed text or a video position, oldest first
-    private final List<Tab> loadQueue = new ArrayList<>(); // tabs opened out of sight still waiting to load, oldest first
+    Tab shown; // the tab wake() last brought on screen
+    final List<Tab> recent = new ArrayList<>(); // tabs the user left, most recent first; at most KEEP_LIVE
+    final List<Tab> busy = new ArrayList<>(); // pages kept for typed text or a video position, oldest first
+    final List<Tab> loadQueue = new ArrayList<>(); // tabs opened out of sight still waiting to load, oldest first
     private final Runnable rest = this::restTabs;
-
-    private void restoreTabs() {
-        savedTabs = tabPrefs.getString("tabs", "[]");
-        savedTab = tabPrefs.getInt("tab", 0);
-        entries.addAll(SavedTabs.read(savedTabs));
-        List<Tab> all = allTabs();
-        if (all.isEmpty()) newTab(HOME);
-        else select(all.get(Math.max(0, Math.min(savedTab, all.size() - 1))));
-    }
-
-    private void attach(Tab t, WebView v) {
-        t.view = v;
-        tabOf.put(v, t);
-        requested.putIfAbsent(v, new ConcurrentHashMap<>()); // a popup keeps the counts hidden() started for it
-    }
-
-    // Desktop mode belongs to the tab, so each WebView it gets (after a sleep, say) is set up the same way.
-    private void applyDesktop(Tab t) {
-        WebSettings s = t.view.getSettings();
-        s.setUserAgentString(t.desktop ? Tab.DESKTOP_UA : null);
-        s.setUseWideViewPort(t.desktop);
-        s.setLoadWithOverviewMode(t.desktop);
-    }
-
-    // Destroys the tab's WebView, if it has one, and its page and memory go with it.
-    private void dropView(Tab t) {
-        WebView v = t.view;
-        if (v == null) return;
-        tabOf.remove(v);
-        requested.remove(v);
-        t.view = null;
-        t.blank = false;
-        if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
-        v.destroy();
-    }
 
     // Runs whenever a tab comes on screen; the tab shown before it pauses (see leaveTab). A tab without a
     // WebView gets one here and loads its page, unless the app is in the background or the tab is held.
-    private void wake(Tab t) {
+    void wake(Tab t) {
         if (t != shown) leaveTab(shown);
         shown = t;
         recent.remove(t); // back among them once the user moves on (see leaveTab)
         busy.remove(t);
         t.asking = t.idle = false; // its page is asked again, if need be, once it is off screen
         if (t.view == null) {
-            attach(t, createWebView());
-            if (t.desktop) applyDesktop(t);
+            tabs.attach(t, createWebView());
+            if (t.desktop) tabs.applyDesktop(t);
             t.blank = true;
         }
         t.view.onResume(); // it was paused if the user left it a moment ago
@@ -742,7 +639,7 @@ public class MainActivity extends Activity {
     private void fill(Tab t) {
         t.held = false;
         if (!t.blank) return;
-        String url = urlOf(t);
+        String url = tabs.urlOf(t);
         t.blank = false;
         // a tab opened out of sight that never got its turn to load holds a new link, not a page to restore
         if (!loadQueue.remove(t)) t.view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
@@ -753,131 +650,13 @@ public class MainActivity extends Activity {
         if (state == null || t.view.restoreState(state) == null || t.view.copyBackForwardList().getSize() == 0) t.view.loadUrl(url);
     }
 
-    private Tab newTab(String url) {
-        return newTab(url, null, true);
-    }
-
-    private Tab newTab(String url, Group group, boolean focus) {
-        Tab t = new Tab(url, "");
-        if (focus) attach(t, createWebView());
-        if (group != null && entries.contains(group)) group.tabs.add(t);
-        else entries.add(t);
-        if (focus) select(t);
-        else {
-            // Out of sight it waits asleep for a loading slot. A burst of links opened in the background would
-            // otherwise all load at once in the one renderer.
-            loadQueue.add(t);
-            restSoon(); // restTabs starts it once a slot is free (see pumpLoads)
-            updateTabUi();
-            return t;
-        }
-        appLoad(t.view, url);
-        return t;
-    }
-
-    private void select(Tab t) {
-        if (t != cur) { // fullscreen video and the ad picker belong to the tab being left
-            exitFullscreen();
-            stopPicker();
-        }
-        if (cur != null && cur != t && allTabs().contains(cur)) snapshot(cur);
-        // A tab a link opened closes on back only while the user moves along links and back. Picking some
-        // other tab turns both into ordinary kept tabs, where back leaves the app.
-        if (cur != null && cur != t && openedFrom.get(t) != cur && openedFrom.get(cur) != t) {
-            openedFrom.remove(cur);
-            openedFrom.remove(t);
-        }
-        cur = t;
-        wake(t); // a sleeping tab gets its WebView here
-        web = t.view;
-        frame.removeAllViews();
-        frame.addView(web);
-        bar.clearFocus();
-        bar.setText(urlOf(t));
-        progress.setVisibility(View.GONE);
-        pull.setRefreshing(false);
-        closeFind();
-        updateTabUi();
-    }
-
-    private void closeTab(Tab t) {
-        closeTab(t, true);
-    }
-
-    // refresh false leaves updateTabUi to the caller, for closing many tabs at once
-    private void closeTab(Tab t, boolean refresh) {
-        List<Tab> order = allTabs();
-        int at = order.indexOf(t);
-        Group g = groupOf(t);
-        int inGroup = g == null ? -1 : g.tabs.indexOf(t);
-        if (g != null) {
-            g.tabs.remove(t);
-            if (g.tabs.isEmpty()) entries.remove(g);
-        } else entries.remove(t);
-        thumbs.remove(t.id);
-        lensExact.remove(t);
-        openedFrom.remove(t);
-        openedFrom.values().removeIf(o -> o == t); // tabs it opened become kept tabs, since back can't return to it
-        selected.remove(t);
-        dropView(t);
-        recent.remove(t);
-        busy.remove(t);
-        loadQueue.remove(t);
-        restSoon(); // if it was loading out of sight, a queued tab can take its slot
-        if (t == shown) shown = null;
-        if (t == cur) {
-            cur = null;
-            web = null;
-        }
-        if (entries.isEmpty()) newTab(HOME);
-        else if (cur == null) {
-            // Chrome stays inside the group when it can
-            if (g != null && !g.tabs.isEmpty()) select(g.tabs.get(Math.min(inGroup, g.tabs.size() - 1)));
-            else {
-                order = allTabs();
-                select(order.get(Math.min(at, order.size() - 1)));
-            }
-        } else if (refresh) updateTabUi();
-    }
-
-    private void closeEntry(Object entry) {
-        selected.remove(entry);
-        List<Tab> gone = new ArrayList<>(tabsOf(entry));
-        if (gone.contains(cur)) {
-            // Land outside the entry first. Otherwise closeTab would select, and so load, each of its tabs in turn.
-            List<Tab> order = allTabs();
-            int first = order.indexOf(gone.get(0)), last = order.indexOf(gone.get(gone.size() - 1));
-            if (last + 1 < order.size()) select(order.get(last + 1));
-            else if (first > 0) select(order.get(first - 1));
-            else newTab(HOME);
-        }
-        for (Tab t : gone) closeTab(t, false);
-        updateTabUi();
-    }
-
     private void confirmCloseAll() {
         new AlertDialog.Builder(this)
-                .setTitle("ปิดแท็บทั้งหมด " + allTabs().size() + " แท็บ?")
+                .setTitle("ปิดแท็บทั้งหมด " + tabs.allTabs().size() + " แท็บ?")
                 .setMessage("ปิดแล้วเปิดคืนไม่ได้")
-                .setPositiveButton("ปิดทั้งหมด", (d, w) -> closeAllTabs())
+                .setPositiveButton("ปิดทั้งหมด", (d, w) -> tabs.closeAllTabs())
                 .setNegativeButton("ยกเลิก", null)
                 .show();
-    }
-
-    private void closeAllTabs() {
-        for (Tab t : allTabs()) dropView(t);
-        entries.clear();
-        thumbs.clear();
-        selected.clear();
-        openedFrom.clear();
-        lensExact.clear();
-        recent.clear();
-        busy.clear();
-        loadQueue.clear();
-        cur = shown = null;
-        web = null;
-        newTab(HOME);
-        hideSwitcher();
     }
 
     // All tabs share one renderer process. When Android kills it (often while the app is in the background)
@@ -887,9 +666,9 @@ public class MainActivity extends Activity {
     // CRASH_LOOP_MS of such a reload, reloading once more would most likely end the same way, so the tab
     // stays blank until the user pulls down or comes back to it.
     private void rebuildTab(WebView dead, boolean crashed) {
-        Tab t = tabOf.get(dead);
-        if (t == null || !allTabs().contains(t)) { // not a tab, or already closed
-            tabOf.remove(dead);
+        Tab t = tabs.tabOf.get(dead);
+        if (t == null || !tabs.allTabs().contains(t)) { // not a tab, or already closed
+            tabs.tabOf.remove(dead);
             if (dead.getParent() != null) ((ViewGroup) dead.getParent()).removeView(dead);
             dead.destroy();
             return;
@@ -906,7 +685,7 @@ public class MainActivity extends Activity {
         t.rebuiltAt = inBackground ? 0 : now; // in the background it reloads only at onResume, maybe much later
         if (again) t.held = true;
         barsTab = null; // the reloaded page gets its bars back, as after a tab switch
-        select(t);
+        tabs.select(t);
         if (again) toast("หน้าเว็บนี้ค้างซ้ำอีก เลยหยุดโหลดไว้ ดึงหน้าลงเพื่อลองใหม่");
         else if (crashed && !t.held) toast("หน้าเว็บนี้ค้างจนปิดไป เลยโหลดให้ใหม่");
     }
@@ -917,8 +696,8 @@ public class MainActivity extends Activity {
         WebView v = t.view;
         if (v == null) return;
         if (!t.blank) { // a blank tab still has everything it had before it got the WebView
-            t.url = urlOf(t);
-            t.title = pageTitle(t);
+            t.url = tabs.urlOf(t);
+            t.title = Tabs.pageTitle(t);
             t.icon = smallIcon(v.getFavicon());
             Bundle state = new Bundle();
             t.state = v.saveState(state) != null ? state : null; // the history lives outside the renderer, so it survives
@@ -926,13 +705,13 @@ public class MainActivity extends Activity {
         busy.remove(t);
         t.asking = t.idle = false;
         t.loadingUntil = 0;
-        dropView(t);
+        tabs.dropView(t);
     }
 
     // The user moved off this tab: its video, sound and animations stop now, and it becomes the most recent of
     // the KEEP_LIVE tabs that stay loaded. The one it pushes out of them may sleep (see restTabs).
     private void leaveTab(Tab t) {
-        if (t == null || t.view == null || !allTabs().contains(t)) return; // closed, or asleep already
+        if (t == null || t.view == null || !tabs.allTabs().contains(t)) return; // closed, or asleep already
         t.held = false; // coming back to it is a new try
         t.view.onPause();
         recent.remove(t);
@@ -945,9 +724,9 @@ public class MainActivity extends Activity {
     // runs low. The page that opened the tab on screen stays, as in restTabs. Loads cut short go back in the queue.
     private void sleepOtherTabs() {
         long now = android.os.SystemClock.uptimeMillis();
-        Tab opener = openedFrom.get(cur);
+        Tab opener = tabs.openedFrom.get(cur);
         List<Tab> cut = new ArrayList<>();
-        for (Tab t : allTabs()) {
+        for (Tab t : tabs.allTabs()) {
             if (t == cur || t == opener || t.view == null) continue;
             if (now < t.loadingUntil) cut.add(t);
             sleepTab(t);
@@ -955,7 +734,7 @@ public class MainActivity extends Activity {
         loadQueue.addAll(0, cut);
     }
 
-    private void restSoon() {
+    void restSoon() {
         ui.removeCallbacks(rest);
         ui.post(rest); // never from inside select() or a WebView callback, which may still use the tab
     }
@@ -969,8 +748,8 @@ public class MainActivity extends Activity {
     private void restTabs() {
         if (inBackground) return;
         long now = android.os.SystemClock.uptimeMillis(), next = Long.MAX_VALUE;
-        Tab opener = openedFrom.get(cur);
-        for (Tab t : allTabs()) {
+        Tab opener = tabs.openedFrom.get(cur);
+        for (Tab t : tabs.allTabs()) {
             if (t == cur || t.view == null || t == opener || recent.contains(t) || busy.contains(t)) continue;
             if (now < t.loadingUntil) next = Math.min(next, t.loadingUntil - now);
             else if (checking(t)) next = Math.min(next, 5000);
@@ -1002,7 +781,7 @@ public class MainActivity extends Activity {
     private boolean pumpLoads() {
         long now = android.os.SystemClock.uptimeMillis();
         int running = 0;
-        for (Tab t : allTabs()) if (t != cur && t.view != null && now < t.loadingUntil) running++;
+        for (Tab t : tabs.allTabs()) if (t != cur && t.view != null && now < t.loadingUntil) running++;
         boolean started = false;
         for (int i = 0; i < loadQueue.size() && running < LOADS_AT_ONCE; ) {
             Tab t = loadQueue.get(i);
@@ -1011,10 +790,10 @@ public class MainActivity extends Activity {
                 continue;
             }
             loadQueue.remove(i);
-            attach(t, createWebView());
-            if (t.desktop) applyDesktop(t);
+            tabs.attach(t, createWebView());
+            if (t.desktop) tabs.applyDesktop(t);
             t.loadingUntil = now + LOAD_MS;
-            t.view.loadUrl(urlOf(t));
+            t.view.loadUrl(tabs.urlOf(t));
             running++;
             started = true;
         }
@@ -1027,72 +806,22 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    // Groups the dragged entry with the one it was dropped on.
-    private void mergeEntries(Object dragged, Object target) {
-        if (dragged == target) return;
-        Group g;
-        if (target instanceof Group) g = (Group) target;
-        else if (dragged instanceof Group) {
-            // a group dropped on a lone tab keeps its name and colour and takes the tab in
-            g = (Group) dragged;
-            entries.remove(g);
-            entries.set(entries.indexOf(target), g);
-            g.tabs.add(0, (Tab) target);
-            updateTabUi();
-            return;
-        } else {
-            g = new Group(nextColor());
-            g.tabs.add((Tab) target);
-            entries.set(entries.indexOf(target), g);
-        }
-        g.tabs.addAll(tabsOf(dragged));
-        entries.remove(dragged);
-        updateTabUi();
-    }
-
-    private Group ensureGroup(Tab t) {
-        Group g = groupOf(t);
-        if (g != null) return g;
-        g = new Group(nextColor());
-        g.tabs.add(t);
-        entries.set(entries.indexOf(t), g);
-        updateTabUi();
-        return g;
-    }
-
-    private void removeFromGroup(Group g, Tab t) {
-        int at = entries.indexOf(g);
-        if (at < 0 || !g.tabs.remove(t)) return; // the group or the tab went while a menu was open
-        entries.add(at + 1, t);
-        if (g.tabs.isEmpty()) entries.remove(g);
-        updateTabUi();
-    }
-
-    private void ungroup(Group g) {
-        int at = entries.indexOf(g);
-        if (at < 0) return; // gone while its menu was open
-        entries.remove(at);
-        entries.addAll(at, g.tabs);
-        if (openGroup == g) closeGroupSheet();
-        updateTabUi();
-    }
-
     private void groupSelected() {
         List<Tab> picked = new ArrayList<>();
-        int at = entries.size();
-        for (Object e : new ArrayList<>(entries)) {
+        int at = tabs.entries.size();
+        for (Object e : new ArrayList<>(tabs.entries)) {
             if (!selected.contains(e)) continue;
-            at = Math.min(at, entries.indexOf(e));
-            picked.addAll(tabsOf(e));
+            at = Math.min(at, tabs.entries.indexOf(e));
+            picked.addAll(Tabs.tabsOf(e));
         }
         if (picked.size() < 2) {
             toast("เลือกอย่างน้อย 2 แท็บ");
             return;
         }
-        entries.removeAll(selected);
-        Group g = new Group(nextColor());
+        tabs.entries.removeAll(selected);
+        Group g = new Group(tabs.nextColor());
         g.tabs.addAll(picked);
-        entries.add(Math.min(at, entries.size()), g);
+        tabs.entries.add(Math.min(at, tabs.entries.size()), g);
         setSelecting(false);
         toast("จัด " + picked.size() + " แท็บเป็นกลุ่มแล้ว");
     }
@@ -1100,17 +829,17 @@ public class MainActivity extends Activity {
     // t is the tab the menu was opened for; a popup that lands meanwhile becomes cur instead
     private void chooseGroupFor(Tab t) {
         List<Group> groups = new ArrayList<>();
-        for (Object e : entries) if (e instanceof Group) groups.add((Group) e);
+        for (Object e : tabs.entries) if (e instanceof Group) groups.add((Group) e);
         CharSequence[] names = new CharSequence[groups.size() + 1];
         names[0] = "＋ กลุ่มใหม่";
-        for (int i = 0; i < groups.size(); i++) names[i + 1] = dotted(groupTitle(groups.get(i)), groups.get(i).color);
+        for (int i = 0; i < groups.size(); i++) names[i + 1] = dotted(Tabs.groupTitle(groups.get(i)), groups.get(i).color);
         new AlertDialog.Builder(this)
                 .setTitle("เพิ่มแท็บลงในกลุ่ม")
                 .setItems(names, (d, i) -> {
-                    if (!entries.contains(t)) return; // closed, or put in a group, since the dialog opened
-                    if (i == 0) ensureGroup(t);
-                    else if (entries.contains(groups.get(i - 1))) {
-                        entries.remove(t);
+                    if (!tabs.entries.contains(t)) return; // closed, or put in a group, since the dialog opened
+                    if (i == 0) tabs.ensureGroup(t);
+                    else if (tabs.entries.contains(groups.get(i - 1))) {
+                        tabs.entries.remove(t);
                         groups.get(i - 1).tabs.add(t);
                         updateTabUi();
                     }
@@ -1153,13 +882,13 @@ public class MainActivity extends Activity {
         groupGrid = findViewById(R.id.groupgrid);
 
         tabGrid.setLayoutManager(new GridLayoutManager(this, 2));
-        tabGrid.setAdapter(new CardAdapter(entries, false));
+        tabGrid.setAdapter(new CardAdapter(tabs.entries, false));
         new ItemTouchHelper(new DragHelper(false)).attachToRecyclerView(tabGrid);
         groupGrid.setLayoutManager(new GridLayoutManager(this, 2));
         new ItemTouchHelper(new DragHelper(true)).attachToRecyclerView(groupGrid);
 
         findViewById(R.id.newtab).setOnClickListener(v -> {
-            newTab(HOME);
+            tabs.newTab(HOME);
             hideSwitcher();
         });
         groupSelected.setOnClickListener(v -> groupSelected());
@@ -1187,7 +916,7 @@ public class MainActivity extends Activity {
             Group g = openGroup;
             closeGroupSheet();
             hideSwitcher();
-            newTab(HOME, g, true);
+            tabs.newTab(HOME, g, true);
         });
         findViewById(R.id.groupmenu).setOnClickListener(v -> {
             Group g = openGroup;
@@ -1197,19 +926,19 @@ public class MainActivity extends Activity {
                 ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(groupName, 0);
             });
             add(p.getMenu(), "เปลี่ยนสี", () -> chooseColor(g));
-            add(p.getMenu(), "ยกเลิกการจัดกลุ่ม", () -> ungroup(g));
+            add(p.getMenu(), "ยกเลิกการจัดกลุ่ม", () -> tabs.ungroup(g));
             add(p.getMenu(), "ปิดกลุ่ม", () -> {
                 closeGroupSheet();
-                if (entries.contains(g)) closeEntry(g); // an ungrouped group still lists its old tabs
+                if (tabs.entries.contains(g)) tabs.closeEntry(g); // an ungrouped group still lists its old tabs
             });
             p.show();
         });
 
         findViewById(R.id.groupbaropen).setOnClickListener(v -> {
             showTabs();
-            openGroupSheet(groupOf(cur));
+            openGroupSheet(tabs.groupOf(cur));
         });
-        findViewById(R.id.groupbarnew).setOnClickListener(v -> newTab(HOME, groupOf(cur), true));
+        findViewById(R.id.groupbarnew).setOnClickListener(v -> tabs.newTab(HOME, tabs.groupOf(cur), true));
     }
 
     // Chrome-style grid of tab and group cards
@@ -1219,11 +948,11 @@ public class MainActivity extends Activity {
         switcher.setVisibility(View.VISIBLE);
         ((CardAdapter) tabGrid.getAdapter()).reset(); // it wasn't kept up to date while hidden
         updateTabUi();
-        Group g = groupOf(cur);
-        tabGrid.scrollToPosition(Math.max(0, entries.indexOf(g != null ? g : cur)));
+        Group g = tabs.groupOf(cur);
+        tabGrid.scrollToPosition(Math.max(0, tabs.entries.indexOf(g != null ? g : cur)));
     }
 
-    private void hideSwitcher() {
+    void hideSwitcher() {
         dropGroupSheet();
         selecting = false;
         selected.clear();
@@ -1246,7 +975,7 @@ public class MainActivity extends Activity {
         updateTabUi();
     }
 
-    private void closeGroupSheet() {
+    void closeGroupSheet() {
         dropGroupSheet();
         updateTabUi();
     }
@@ -1260,13 +989,13 @@ public class MainActivity extends Activity {
 
     // Brings every tab view (counter, switcher, group sheet, bottom strip) in line with the model. The grids
     // only change the cards that differ, and not at all while hidden (showTabs catches up).
-    private void updateTabUi() {
-        int total = allTabs().size();
+    void updateTabUi() {
+        int total = tabs.allTabs().size();
         tabCount.setText(String.valueOf(total));
-        selected.retainAll(entries);
+        selected.retainAll(tabs.entries);
         switcherTitle.setText(selecting ? "เลือกแล้ว " + selected.size() : "แท็บ " + total);
         groupSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        if (openGroup != null && !entries.contains(openGroup)) dropGroupSheet();
+        if (openGroup != null && !tabs.entries.contains(openGroup)) dropGroupSheet();
         if (openGroup != null) {
             groupName.setHint(openGroup.tabs.size() + " แท็บ");
             groupDot.setBackground(circle(openGroup.color));
@@ -1284,7 +1013,7 @@ public class MainActivity extends Activity {
 
     // the tab whose favicon just arrived or whose page finished: only its button in the strip changes
     private void refreshStripFor(WebView view) {
-        Tab t = tabOf.get(view);
+        Tab t = tabs.tabOf.get(view);
         int i = t == null ? -1 : stripTabs.indexOf(t);
         if (i >= 0 && i < groupStrip.getChildCount()) stripIcon((TextView) groupStrip.getChildAt(i), t);
     }
@@ -1296,7 +1025,7 @@ public class MainActivity extends Activity {
     // Chrome's bottom bar: one favicon per tab of the current tab's group. Its buttons are only made again
     // when the group's tabs change; otherwise only the mark on the current tab moves.
     private void refreshStrip() {
-        Group g = cur == null ? null : groupOf(cur);
+        Group g = cur == null ? null : tabs.groupOf(cur);
         groupBar.setVisibility(g == null ? View.GONE : View.VISIBLE);
         if (g == null) {
             if (!stripTabs.isEmpty()) groupStrip.removeAllViews();
@@ -1314,7 +1043,7 @@ public class MainActivity extends Activity {
                 int pad = Math.round(10 * d);
                 t.setPadding(pad, 0, pad, 0);
                 stripIcon(t, tab);
-                t.setOnClickListener(v -> select(tab));
+                t.setOnClickListener(v -> tabs.select(tab));
                 groupStrip.addView(t, new LinearLayout.LayoutParams(Math.round(44 * d), ViewGroup.LayoutParams.MATCH_PARENT));
             }
             stripCur = null;
@@ -1330,8 +1059,8 @@ public class MainActivity extends Activity {
     }
 
     private void stripIcon(TextView t, Tab tab) {
-        t.setContentDescription(titleOf(tab));
-        Bitmap icon = live(tab) ? tab.view.getFavicon() : tab.icon;
+        t.setContentDescription(tabs.titleOf(tab));
+        Bitmap icon = Tabs.live(tab) ? tab.view.getFavicon() : tab.icon;
         if (icon != null && icon == t.getTag()) return;
         t.setTag(icon);
         if (icon != null) {
@@ -1341,7 +1070,7 @@ public class MainActivity extends Activity {
             t.setText("");
             t.setCompoundDrawables(b, null, null, null);
         } else {
-            String host = Uri.parse(urlOf(tab)).getHost();
+            String host = Uri.parse(tabs.urlOf(tab)).getHost();
             t.setCompoundDrawables(null, null, null, null);
             String name = host == null ? "" : host.replaceFirst("^www\\.", ""); // a host of just "www." leaves nothing
             t.setText(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase());
@@ -1475,7 +1204,7 @@ public class MainActivity extends Activity {
     // screen. PixelCopy reads what the GPU drew, where drawing the WebView again in software blocked the main
     // thread and left video black. So only a page actually on screen can be copied; a tab that hasn't loaded
     // keeps whatever snapshot it had.
-    private void snapshot(Tab t) {
+    void snapshot(Tab t) {
         WebView w = t.view;
         if (inBackground || w == null || t.blank || t.held || w.getWidth() == 0 || w.getHeight() == 0 || !w.isAttachedToWindow()) return;
         if (switcher.getVisibility() == View.VISIBLE || customView != null || cropLayer != null) return; // they cover the page
@@ -1494,7 +1223,7 @@ public class MainActivity extends Activity {
         long id = t.id;
         try {
             PixelCopy.request(getWindow(), src, shot, r -> {
-                if (r != PixelCopy.SUCCESS || !allTabs().contains(t)) return;
+                if (r != PixelCopy.SUCCESS || !tabs.allTabs().contains(t)) return;
                 thumbs.put(id, shot);
                 refreshCards();
             }, ui);
@@ -1517,7 +1246,7 @@ public class MainActivity extends Activity {
 
     // what a card without a snapshot shows, like a tab restored at startup that nobody has looked at yet
     private String siteName(Tab t) {
-        String url = urlOf(t), host = Uri.parse(url).getHost();
+        String url = tabs.urlOf(t), host = Uri.parse(url).getHost();
         return host == null ? cap(url, 60) : host.replaceFirst("^www\\.", "");
     }
 
@@ -1543,7 +1272,7 @@ public class MainActivity extends Activity {
             updateTabUi();
         } else if (entry instanceof Group) openGroupSheet((Group) entry);
         else {
-            select((Tab) entry);
+            tabs.select((Tab) entry);
             hideSwitcher();
         }
     }
@@ -1552,10 +1281,10 @@ public class MainActivity extends Activity {
     private String cardKey(Object entry, boolean inSheet) {
         StringBuilder k = new StringBuilder();
         boolean picking = selecting && !inSheet;
-        List<Tab> ts = tabsOf(entry);
+        List<Tab> ts = Tabs.tabsOf(entry);
         k.append(picking).append(picking && selected.contains(entry)).append(ts.contains(cur));
-        if (entry instanceof Group) k.append(((Group) entry).color).append('|').append(groupTitle((Group) entry)).append('|').append(ts.size());
-        else k.append('|').append(titleOf((Tab) entry));
+        if (entry instanceof Group) k.append(((Group) entry).color).append('|').append(Tabs.groupTitle((Group) entry)).append('|').append(ts.size());
+        else k.append('|').append(tabs.titleOf((Tab) entry));
         for (int i = 0; i < Math.min(4, ts.size()); i++) k.append('|').append(thumbs.version(ts.get(i).id)).append(siteName(ts.get(i)));
         return k.toString();
     }
@@ -1598,7 +1327,7 @@ public class MainActivity extends Activity {
                 Object e = entry();
                 if (e == null) return;
                 if (selecting && !inSheet) cardClicked(e, inSheet);
-                else closeEntry(e);
+                else tabs.closeEntry(e);
             });
         }
 
@@ -1612,7 +1341,7 @@ public class MainActivity extends Activity {
 
         void bind(Object entry, boolean inSheet) {
             boolean isGroup = entry instanceof Group;
-            List<Tab> ts = tabsOf(entry);
+            List<Tab> ts = Tabs.tabsOf(entry);
             boolean picking = selecting && !inSheet;
             boolean picked = selected.contains(entry);
             dot.setVisibility(isGroup ? View.VISIBLE : View.GONE);
@@ -1620,7 +1349,7 @@ public class MainActivity extends Activity {
             mosaic.setVisibility(isGroup ? View.VISIBLE : View.GONE);
             if (isGroup) {
                 Group g = (Group) entry;
-                title.setText(groupTitle(g));
+                title.setText(Tabs.groupTitle(g));
                 dotBack.setColor(g.color);
                 for (int i = 0; i < 4; i++) {
                     boolean has = i < ts.size() && !(i == 3 && ts.size() > 4);
@@ -1633,9 +1362,9 @@ public class MainActivity extends Activity {
                 more.setText("+" + (ts.size() - 3));
             } else {
                 Tab t = (Tab) entry;
-                title.setText(titleOf(t));
+                title.setText(tabs.titleOf(t));
                 showThumb(thumb, thumbName, t);
-                thumb.setContentDescription(titleOf(t));
+                thumb.setContentDescription(tabs.titleOf(t));
             }
             close.setText(picking ? (picked ? "☑" : "☐") : "✕");
             itemView.setBackground((picking ? picked : ts.contains(cur)) ? ring : plain);
@@ -1823,7 +1552,7 @@ public class MainActivity extends Activity {
         public void onSwiped(RecyclerView.ViewHolder vh, int dir) {
             int pos = vh.getBindingAdapterPosition();
             List<Object> shown = ((CardAdapter) (inSheet ? groupGrid : tabGrid).getAdapter()).shown;
-            if (pos >= 0 && pos < shown.size()) closeEntry(shown.get(pos));
+            if (pos >= 0 && pos < shown.size()) tabs.closeEntry(shown.get(pos));
         }
 
         @Override
@@ -1879,13 +1608,13 @@ public class MainActivity extends Activity {
             List<Object> shown = ((CardAdapter) rv.getAdapter()).shown;
             if (from < 0 || from >= shown.size()) return;
             if (inSheet) {
-                if (overZone && openGroup != null && openGroup.tabs.contains(shown.get(from))) removeFromGroup(openGroup, (Tab) shown.get(from));
+                if (overZone && openGroup != null && openGroup.tabs.contains(shown.get(from))) tabs.removeFromGroup(openGroup, (Tab) shown.get(from));
                 overZone = false;
                 return;
             }
             int to = hover == null ? -1 : rv.getChildAdapterPosition(hover);
             if (to >= 0 && to != from && to < shown.size()) {
-                mergeEntries(shown.get(from), shown.get(to));
+                tabs.mergeEntries(shown.get(from), shown.get(to));
                 toast("รวมเป็นกลุ่มแล้ว แตะการ์ดกลุ่มเพื่อตั้งชื่อ");
             }
         }
@@ -1893,7 +1622,7 @@ public class MainActivity extends Activity {
 
     // ---- WebView setup ----
 
-    private WebView createWebView() {
+    WebView createWebView() {
         WebView w = new WebView(this);
         // video players usually sit in another site's iframe, which evaluateJavascript never reaches
         if (docStart) WebViewCompat.addDocumentStartJavaScript(w, startScript, Collections.singleton("*"));
@@ -1920,7 +1649,7 @@ public class MainActivity extends Activity {
                 Uri to = req.getUrl();
                 Pending p = pending.get(view);
                 if (p != null) return !follow(view, p, to.toString(), req.isRedirect());
-                Tab tab = tabOf.get(view);
+                Tab tab = tabs.tabOf.get(view);
                 if (tab == null) return true; // a WebView on its way out (see discard): it goes nowhere
                 if (lensExactTab(view, to.toString())) return true;
                 if (!isWeb(to)) {
@@ -1964,7 +1693,7 @@ public class MainActivity extends Activity {
                     view.stopLoading();
                     return;
                 }
-                Tab tab = tabOf.get(view);
+                Tab tab = tabs.tabOf.get(view);
                 if (tab != null && tab.blank) { // something loaded into a blank tab, from the address bar say
                     tab.blank = tab.held = false;
                     tab.state = null;
@@ -1982,7 +1711,7 @@ public class MainActivity extends Activity {
                 cb.backToSafety(false);
                 blocked("เว็บอันตรายตาม Google Safe Browsing (" + req.getUrl().getHost() + ")");
                 if (pending.containsKey(view)) drop(view);
-                else leaveIfUntouched(tabOf.get(view)); // a popup tab nobody touched has nothing safe to go back to
+                else leaveIfUntouched(tabs.tabOf.get(view)); // a popup tab nobody touched has nothing safe to go back to
             }
 
             @Override
@@ -2038,9 +1767,9 @@ public class MainActivity extends Activity {
                     discard(window);
                     return;
                 }
-                Tab tab = tabOf.get(window);
+                Tab tab = tabs.tabOf.get(window);
                 if (tab != null) ui.post(() -> {
-                    if (allTabs().contains(tab)) closeToOpener(tab);
+                    if (tabs.allTabs().contains(tab)) tabs.closeToOpener(tab);
                 });
             }
 
@@ -2130,7 +1859,7 @@ public class MainActivity extends Activity {
             if (e.getActionMasked() == MotionEvent.ACTION_UP) noteFingerLink(w);
             else if (e.getActionMasked() != MotionEvent.ACTION_DOWN) fingerMoved(w, e);
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                Tab tab = tabOf.get(w);
+                Tab tab = tabs.tabOf.get(w);
                 if (tab != null) untouched.remove(tab);
                 // getScale() is view pixels per CSS pixel (density times zoom)
                 touchX = e.getX() / w.getScale();
@@ -2154,7 +1883,7 @@ public class MainActivity extends Activity {
     private boolean openPopup(WebView opener, Message msg) {
         // two popups per tab at a time: a link with target=_blank often comes with an ad that a click handler opens
         // first, and follow() keeps the one under the finger. A page that opens a stack of them gets the first two.
-        if (popupsOf(opener, tabOf.get(opener)).size() >= 2) return false;
+        if (popupsOf(opener, tabs.tabOf.get(opener)).size() >= 2) return false;
         WebView v = hidden(opener, true);
         ((WebView.WebViewTransport) msg.obj).setWebView(v);
         msg.sendToTarget();
@@ -2175,7 +1904,7 @@ public class MainActivity extends Activity {
     // so a chain that ends on a blocked site stops without a question.
     // gesture: a tap started it, so ending up where the finger pointed needs no question either
     private void checkJump(WebView view, String url, boolean gesture) {
-        Tab tab = tabOf.get(view);
+        Tab tab = tabs.tabOf.get(view);
         if (tab == null) return;
         if (asking()) return; // pages that keep firing jumps get one question
         if (checking(tab)) return; // one check per tab at a time
@@ -2192,7 +1921,7 @@ public class MainActivity extends Activity {
     private WebView hidden(WebView from, boolean popup) {
         WebView v = createWebView();
         Pending p = new Pending();
-        p.opener = tabOf.get(from);
+        p.opener = tabs.tabOf.get(from);
         p.popup = popup;
         p.from = from;
         p.finger = popup ? fingerSites(p.opener) : null;
@@ -2303,7 +2032,7 @@ public class MainActivity extends Activity {
         }
         String url = p.landed;
         discard(v);
-        if (p.opener == null || !allTabs().contains(p.opener)) return;
+        if (p.opener == null || !tabs.allTabs().contains(p.opener)) return;
         WebView o = p.opener.view;
         if (o != null) {
             // the check ran a while; if the user went to another page or back in the meantime, stay there
@@ -2335,17 +2064,17 @@ public class MainActivity extends Activity {
         w.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         String url = w.getUrl();
         Tab t = new Tab(url == null ? "" : url, "");
-        attach(t, w);
+        tabs.attach(t, w);
         // its page has loaded already, so the tab takes the mode the WebView has rather than its opener's
         t.desktop = Tab.DESKTOP_UA.equals(w.getSettings().getUserAgentString());
         committed.put(w, navOf(w, url));
-        boolean open = opener != null && allTabs().contains(opener);
-        Group g = open ? groupOf(opener) : null;
+        boolean open = opener != null && tabs.allTabs().contains(opener);
+        Group g = open ? tabs.groupOf(opener) : null;
         if (g != null) g.tabs.add(t);
-        else entries.add(t);
-        if (open) openedFrom.put(t, opener);
+        else tabs.entries.add(t);
+        if (open) tabs.openedFrom.put(t, opener);
         untouched.add(t);
-        select(t);
+        tabs.select(t);
         if (w.getProgress() == 100 && url != null) pageDone(w, url);
     }
 
@@ -2374,20 +2103,13 @@ public class MainActivity extends Activity {
     private void leaveIfUntouched(Tab tab) {
         if (tab == null || !untouched.remove(tab)) return;
         ui.post(() -> {
-            if (!allTabs().contains(tab)) return;
-            closeToOpener(tab);
+            if (!tabs.allTabs().contains(tab)) return;
+            tabs.closeToOpener(tab);
         });
     }
 
-    // Closes a tab; if it was on screen, its opener comes back (selected first, so nothing in between counts as a tab switch).
-    private void closeToOpener(Tab tab) {
-        Tab back = openedFrom.get(tab);
-        if (tab == cur && back != null && allTabs().contains(back)) select(back);
-        closeTab(tab);
-    }
-
     // A load the app starts itself; its server redirects pass without a question (see appLoads).
-    private void appLoad(WebView v, String url) {
+    void appLoad(WebView v, String url) {
         appLoads.add(v);
         v.loadUrl(url);
     }
@@ -2409,7 +2131,7 @@ public class MainActivity extends Activity {
 
     // A drag past the touch slop is a scroll, and a second finger or a cancelled touch is no tap either.
     private void fingerMoved(WebView w, MotionEvent e) {
-        Finger f = fingers.get(tabOf.get(w));
+        Finger f = fingers.get(tabs.tabOf.get(w));
         if (f == null || f.upAt != 0 || f.moved) return;
         if (e.getActionMasked() != MotionEvent.ACTION_MOVE
                 || Math.hypot(e.getX() - f.x, e.getY() - f.y) > android.view.ViewConfiguration.get(this).getScaledTouchSlop())
@@ -2418,7 +2140,7 @@ public class MainActivity extends Activity {
 
     // Finger up: WebView's own hit test, which also sees links inside iframes.
     private void noteFingerLink(WebView w) {
-        Finger f = fingers.get(tabOf.get(w));
+        Finger f = fingers.get(tabs.tabOf.get(w));
         if (f == null) return;
         f.upAt = android.os.SystemClock.uptimeMillis();
         if (f.moved) return;
@@ -2489,7 +2211,7 @@ public class MainActivity extends Activity {
 
     // Takes a tab off the page a form sent it to, unless the user has moved on since. A popup tab nobody touched closes.
     private void undoPost(WebView view, Tab tab, int index) {
-        if (!allTabs().contains(tab) || tab.view != view || view.copyBackForwardList().getCurrentIndex() != index) return;
+        if (!tabs.allTabs().contains(tab) || tab.view != view || view.copyBackForwardList().getCurrentIndex() != index) return;
         if (untouched.contains(tab)) leaveIfUntouched(tab);
         else if (view.canGoBack()) view.goBack();
         else view.loadUrl("about:blank");
@@ -2499,7 +2221,7 @@ public class MainActivity extends Activity {
     // page load, under a title that names the site, with a box to silence the site. Popups and jump checks out of
     // sight get none, so they can't put a box over the page the user is looking at.
     private boolean jsDialog(WebView view, String url, String message, String value, JsResult result, int kind) {
-        Tab tab = tabOf.get(view);
+        Tab tab = tabs.tabOf.get(view);
         String page = url != null && isWeb(Uri.parse(url)) ? url : view.getUrl();
         String host = page == null ? null : Uri.parse(page).getHost();
         String site = siteOf(page);
@@ -2552,7 +2274,7 @@ public class MainActivity extends Activity {
     private void pageDone(WebView view, String url) {
         applyHidden(view, url, false);
         if (view == web && !bar.hasFocus()) bar.setText(url);
-        Tab tab = tabOf.get(view);
+        Tab tab = tabs.tabOf.get(view);
         if (tab != null) tab.loadingUntil = 0;
         if (view != web) restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
         addHistory(view.getTitle(), url);
@@ -2633,12 +2355,12 @@ public class MainActivity extends Activity {
         float x = touchX, y = touchY;
         if (l != null) {
             names.add("เปิดในแท็บใหม่ในกลุ่ม");
-            acts.add(() -> newTab(l, ensureGroup(cur), false));
+            acts.add(() -> tabs.newTab(l, tabs.ensureGroup(cur), false));
             names.add("เปิดในแท็บใหม่");
             acts.add(() -> {
-                Tab from = cur, tab = newTab(l, groupOf(from), false);
-                openedFrom.put(tab, from); // before select, which would otherwise count this as a switch to another tab
-                select(tab);
+                Tab from = cur, tab = tabs.newTab(l, tabs.groupOf(from), false);
+                tabs.openedFrom.put(tab, from); // before select, which would otherwise count this as a switch to another tab
+                tabs.select(tab);
             });
             names.add("คัดลอกลิงก์");
             acts.add(() -> copy(l));
@@ -2656,11 +2378,11 @@ public class MainActivity extends Activity {
         acts.add(() -> startPickerAt(x, y));
         if (img != null) {
             names.add("เปิดรูปในแท็บใหม่");
-            acts.add(() -> newTab(img, groupOf(cur), true));
+            acts.add(() -> tabs.newTab(img, tabs.groupOf(cur), true));
             names.add("ค้นหาที่มาของรูปนี้");
             acts.add(() -> searchImageUrl(img, web.getUrl()));
             names.add("ค้นหารูปนี้ด้วย Yandex");
-            acts.add(() -> newTab("https://yandex.com/images/search?rpt=imageview&url=" + Uri.encode(img)));
+            acts.add(() -> tabs.newTab("https://yandex.com/images/search?rpt=imageview&url=" + Uri.encode(img)));
             names.add("ดาวน์โหลดรูป");
             acts.add(() -> confirmDownload(img, web.getSettings().getUserAgentString(), null, null, web.getUrl()));
             if (l == null) {
@@ -2676,7 +2398,7 @@ public class MainActivity extends Activity {
 
     // ---- search by image: find where a picture or video frame comes from ----
 
-    private final Set<Tab> lensExact = new HashSet<>();
+    final Set<Tab> lensExact = new HashSet<>();
 
     private void chooseImageSearch() {
         new AlertDialog.Builder(this)
@@ -2838,7 +2560,7 @@ public class MainActivity extends Activity {
         toast("กำลังโหลดรูป");
         String ua = web.getSettings().getUserAgentString();
         String cookie = CookieManager.getInstance().getCookie(imageUrl);
-        Group g = groupOf(cur);
+        Group g = tabs.groupOf(cur);
         new Thread(() -> {
             try {
                 // redirects are followed by hand: HttpURLConnection would carry the cookies to whatever host comes next
@@ -2868,7 +2590,7 @@ public class MainActivity extends Activity {
                 if (b == null) throw new IOException("not an image");
                 onUi(() -> searchImage(b));
             } catch (IOException | RuntimeException e) {
-                onUi(() -> newTab("https://lens.google.com/uploadbyurl?url=" + Uri.encode(imageUrl), g, true));
+                onUi(() -> tabs.newTab("https://lens.google.com/uploadbyurl?url=" + Uri.encode(imageUrl), g, true));
             }
         }).start();
     }
@@ -2910,14 +2632,14 @@ public class MainActivity extends Activity {
                 + "var s=atob('" + b64 + "'),a=new Uint8Array(s.length);for(var k=0;k<s.length;k++)a[k]=s.charCodeAt(k);"
                 + "var t=new DataTransfer();t.items.add(new File([a],'image.jpg',{type:'image/jpeg'}));"
                 + "document.getElementById('i').files=t.files;document.getElementById('f').submit();</script>";
-        Tab t = newTab("about:blank", groupOf(cur), true);
+        Tab t = tabs.newTab("about:blank", tabs.groupOf(cur), true);
         if (exact) lensExact.add(t);
         t.view.loadDataWithBaseURL("https://lens.google.com/", html, "text/html", "utf-8", null);
     }
 
     // Lens's redirect lands on visual matches; for exact mode reopen the same result on the exact-match tab.
     private boolean lensExactTab(WebView view, String url) {
-        Tab t = tabOf.get(view);
+        Tab t = tabs.tabOf.get(view);
         if (!lensExact.contains(t) || url == null || !url.contains("udm=26")) return false;
         Uri u = Uri.parse(url);
         if (!isGoogle(u.getHost()) || !"/search".equals(u.getPath())) return false;
@@ -2928,7 +2650,7 @@ public class MainActivity extends Activity {
 
     // Bing Visual Search takes the image as a base64 form field
     private void bingUpload(String b64) {
-        newTab("about:blank", groupOf(cur), true).view.postUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload", ("imageBin=" + Uri.encode(b64)).getBytes());
+        tabs.newTab("about:blank", tabs.groupOf(cur), true).view.postUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload", ("imageBin=" + Uri.encode(b64)).getBytes());
     }
 
     // at most 20 MB, so a huge file or an endless download can't run the app out of memory
@@ -3056,11 +2778,11 @@ public class MainActivity extends Activity {
         String url = web.getUrl();
         boolean marked = url != null && indexOf(load("bookmarks"), url) >= 0;
         Tab tab = cur; // what the menu is for; a popup that lands while it is open becomes cur instead
-        Group group = groupOf(tab);
+        Group group = tabs.groupOf(tab);
         boolean desktop = tab.desktop;
         // everyday actions on top, the rest folded into three submenus
         if (web.canGoForward()) add(m, "ไปข้างหน้า", web::goForward);
-        add(m, "แท็บใหม่", () -> newTab(HOME));
+        add(m, "แท็บใหม่", () -> tabs.newTab(HOME));
         add(m, marked ? "★ ลบบุ๊กมาร์ก" : "☆ เพิ่มบุ๊กมาร์ก", this::toggleBookmark);
         add(m, "บุ๊กมาร์ก", this::showBookmarks);
         add(m, "ประวัติ", this::showHistory);
@@ -3073,9 +2795,9 @@ public class MainActivity extends Activity {
         add(page, "แชร์", this::share);
         add(page, desktop ? "✓ เวอร์ชันเดสก์ท็อป" : "เวอร์ชันเดสก์ท็อป", this::toggleDesktop);
         if (group == null) add(page, "เพิ่มแท็บลงในกลุ่ม", () -> chooseGroupFor(tab));
-        else add(page, "เอาแท็บออกจากกลุ่ม", () -> removeFromGroup(group, tab));
+        else add(page, "เอาแท็บออกจากกลุ่ม", () -> tabs.removeFromGroup(group, tab));
         add(page, "ปิดแท็บนี้", () -> {
-            if (allTabs().contains(tab)) closeTab(tab);
+            if (tabs.allTabs().contains(tab)) tabs.closeTab(tab);
         });
         add(page, "หน้าแรก", () -> web.loadUrl(HOME));
 
@@ -3137,7 +2859,7 @@ public class MainActivity extends Activity {
 
     private void toggleDesktop() {
         cur.desktop = !cur.desktop;
-        applyDesktop(cur);
+        tabs.applyDesktop(cur);
         web.reload();
     }
 
@@ -3152,7 +2874,7 @@ public class MainActivity extends Activity {
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(findText, 0);
     }
 
-    private void closeFind() {
+    void closeFind() {
         if (findBar.getVisibility() != View.VISIBLE) return;
         findBar.setVisibility(View.GONE);
         findText.setText("");
@@ -3338,11 +3060,11 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.__sbP&&__sbP.pick(" + x + "," + y + ")", null);
     }
 
-    private void stopPicker() {
+    void stopPicker() {
         if (pickerBar == null) return;
         ((ViewGroup) pickerBar.getParent()).removeView(pickerBar);
         pickerBar = null;
-        for (Tab t : allTabs()) if (t.view != null) t.view.evaluateJavascript("window.__sbP&&__sbP.stop()", null);
+        for (Tab t : tabs.allTabs()) if (t.view != null) t.view.evaluateJavascript("window.__sbP&&__sbP.stop()", null);
     }
 
     // evaluateJavascript hands strings back JSON-quoted
@@ -3436,7 +3158,7 @@ public class MainActivity extends Activity {
         if (!tellSoon.add(view)) return;
         ui.postDelayed(() -> {
             tellSoon.remove(view);
-            if (tabOf.containsKey(view)) tellBlocked(view);
+            if (tabs.tabOf.containsKey(view)) tellBlocked(view);
         }, 500);
     }
 
@@ -3614,7 +3336,7 @@ public class MainActivity extends Activity {
         WebStorage.getInstance().deleteAllData();
         web.clearCache(true);
         // a sleeping tab's back history and every switcher snapshot hold pages seen too
-        for (Tab t : allTabs()) {
+        for (Tab t : tabs.allTabs()) {
             t.state = null;
             if (t.view != null) t.view.clearHistory();
         }
@@ -3674,7 +3396,7 @@ public class MainActivity extends Activity {
 
     // ---- misc ----
 
-    private void exitFullscreen() {
+    void exitFullscreen() {
         if (customView == null) return;
         fullscreen.removeAllViews(); // the video and our search button
         fullscreen.setVisibility(View.GONE);
@@ -3718,7 +3440,7 @@ public class MainActivity extends Activity {
         else if (switcher.getVisibility() == View.VISIBLE) hideSwitcher();
         else if (findBar.getVisibility() == View.VISIBLE) closeFind();
         else if (web.canGoBack()) web.goBack();
-        else if (allTabs().contains(openedFrom.get(cur))) closeToOpener(cur); // a tab a link just opened: close it, back to that link's page
+        else if (tabs.allTabs().contains(tabs.openedFrom.get(cur))) tabs.closeToOpener(cur); // a tab a link just opened: close it, back to that link's page
         else moveTaskToBack(true); // a kept tab: leave the app, tabs stay open
     }
 
@@ -3751,6 +3473,4 @@ public class MainActivity extends Activity {
 
     private void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-    }
-
-}
+    }}
