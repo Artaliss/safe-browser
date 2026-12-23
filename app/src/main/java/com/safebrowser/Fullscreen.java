@@ -25,7 +25,7 @@ final class Fullscreen {
 
     private static final int VIDEO_SEARCH_LONG_PRESS = 0, VIDEO_SEARCH_BUTTON = 1, VIDEO_SEARCH_OFF = 2;
 
-    private int videoSearchMode() {
+    int videoSearchMode() {
         return act.prefs.getInt("videoSearch", VIDEO_SEARCH_LONG_PRESS);
     }
 

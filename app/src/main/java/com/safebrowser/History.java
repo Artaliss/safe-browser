@@ -91,6 +91,23 @@ final class History {
         changed();
     }
 
+    // every visit at once, from a backup
+    void replace(List<Visit> list) {
+        visits.clear();
+        visits.addAll(list);
+        while (visits.size() > MAX) visits.remove(0);
+        changed();
+    }
+
+    // true when every word of the query is in the visit's title or URL, ignoring case; an empty query matches all
+    static boolean matches(Visit v, String query) {
+        String q = query.trim().toLowerCase(java.util.Locale.ROOT);
+        if (q.isEmpty()) return true;
+        String title = v.title.toLowerCase(java.util.Locale.ROOT), url = v.url.toLowerCase(java.util.Locale.ROOT);
+        for (String w : q.split("\\s+")) if (!title.contains(w) && !url.contains(w)) return false;
+        return true;
+    }
+
     private void changed() {
         dirty = true;
         ui.removeCallbacks(write);
