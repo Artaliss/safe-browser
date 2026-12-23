@@ -52,12 +52,12 @@ final class Fingers {
     // Every touch on a tab's page: what is under the finger (for the redirect guard and long-press hiding) and
     // whether a pull from here may refresh. Never consumes the touch.
     boolean onTouch(WebView w, MotionEvent e) {
-        if (act.pending.containsKey(w)) return true; // out of sight: touches that fall through to it go nowhere
+        if (act.guard.pending.containsKey(w)) return true; // out of sight: touches that fall through to it go nowhere
         if (e.getActionMasked() == MotionEvent.ACTION_UP) noteFingerLink(w);
         else if (e.getActionMasked() != MotionEvent.ACTION_DOWN) fingerMoved(w, e);
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             Tab tab = act.tabs.tabOf.get(w);
-            if (tab != null) act.untouched.remove(tab);
+            if (tab != null) act.guard.untouched.remove(tab);
             // getScale() is view pixels per CSS pixel (density times zoom)
             touchX = e.getX() / w.getScale();
             touchY = e.getY() / w.getScale();

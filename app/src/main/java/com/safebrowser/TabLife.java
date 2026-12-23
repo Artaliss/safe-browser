@@ -68,7 +68,7 @@ final class TabLife {
         if (!loadQueue.remove(t)) t.view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
         Bundle state = t.state;
         t.state = null;
-        act.appLoads.add(t.view); // the tab's own page, so its redirects are trusted like any load of the app's
+        act.guard.appLoads.add(t.view); // the tab's own page, so its redirects are trusted like any load of the app's
         // a bundle can restore an empty history, which loads nothing
         if (state == null || t.view.restoreState(state) == null || t.view.copyBackForwardList().getSize() == 0) t.view.loadUrl(url);
     }
@@ -166,7 +166,7 @@ final class TabLife {
         for (Tab t : act.tabs.allTabs()) {
             if (t == act.cur || t.view == null || t == opener || recent.contains(t) || busy.contains(t)) continue;
             if (now < t.loadingUntil) next = Math.min(next, t.loadingUntil - now);
-            else if (act.checking(t)) next = Math.min(next, 5000);
+            else if (act.guard.checking(t)) next = Math.min(next, 5000);
             else if (t.idle || t.blank) sleepTab(t);
             else if (!t.asking) askBusy(t);
         }

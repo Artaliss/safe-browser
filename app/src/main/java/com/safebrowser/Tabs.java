@@ -145,7 +145,7 @@ final class Tabs {
             act.updateTabUi();
             return t;
         }
-        act.appLoad(t.view, url);
+        act.guard.appLoad(t.view, url);
         return t;
     }
 

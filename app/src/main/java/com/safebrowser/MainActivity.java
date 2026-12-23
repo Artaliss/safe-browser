@@ -111,9 +111,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
-import com.safebrowser.RedirectRules.Nav;
-import com.safebrowser.RedirectRules.Verdict;
-
 import static com.safebrowser.Hosts.baseDomain;
 import static com.safebrowser.Hosts.isGoogle;
 import static com.safebrowser.Hosts.isYouTube;
@@ -160,7 +157,7 @@ public class MainActivity extends Activity {
     Scripts scripts; // what the app puts into pages, from res/raw
     private String startScript, cleanScript; // see onCreate
     private boolean dark;
-    private final BlockList lists = new BlockList();
+    final BlockList lists = new BlockList();
     // host -> request count for the page each WebView is showing, filled from the network thread. It stays keyed
     // by WebView: the network thread can't read tabOf, the counts belong to the page in that WebView, and a
     // popup's counts carry over when it becomes a tab.
@@ -168,51 +165,16 @@ public class MainActivity extends Activity {
 
     private ValueCallback<Uri[]> fileCallback;
     private View customView, cropLayer, pickerBar;
-    private AlertDialog redirectAsk;
-
-    // a redirect question is on screen; pages that keep firing jumps get one question
-    private boolean asking() {
-        return redirectAsk != null && redirectAsk.isShowing();
-    }
 
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
     // this activity; the work starts in onCreate.
     final Tabs tabs = new Tabs(this);
     final TabLife life = new TabLife(this);
     final Fingers fingers = new Fingers(this);
+    final Guard guard = new Guard(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
-    // WebViews that follow a link's hops out of sight before anything is shown (see openPopup and checkJump)
-    final Map<WebView, Pending> pending = new HashMap<>();
-    // popup tabs the user has not touched yet; one that jumps to a blocked site gets closed
-    final Set<Tab> untouched = Collections.newSetFromMap(new WeakHashMap<>());
-    private final Map<Tab, String> tapped = new WeakHashMap<>(); // site of the link last tapped in each tab
     private WebChromeClient.CustomViewCallback customCallback;
-
-    private static class Pending {
-        Tab opener; // null when a page still out of sight opened it
-        boolean popup; // true: becomes a tab; false: checks where a tab is being sent
-        final Set<String> sites = new HashSet<>(); // landing on one of these needs no question
-        String landed; // last page that actually loaded
-        int seq, hops;
-        boolean asking;
-        AlertDialog dialog;
-        WebView from; // the WebView whose page started this
-        Set<String> finger; // sites of the link or form under the user's finger when it started (see noteFingerTarget)
-        // where the opener was when the check started; land() gives up if the user has moved on since
-        String openerUrl;
-        int openerIndex = -1;
-    }
-
-    // Loads the app starts itself (address bar, bookmarks, a link from another app, a tab coming back, a jump the user
-    // approved) are the user's pick, so their server redirects need no question. Trust ends when a page commits, when
-    // the load is blocked or turns out to be a download, or when the page sends a form (the network thread sees that).
-    final Set<WebView> appLoads = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    // the last main-frame POST each WebView sent, written from the network thread (see postedJump)
-    private final Map<WebView, String> posted = Collections.synchronizedMap(new WeakHashMap<>());
-    private final Map<WebView, Nav> committed = new WeakHashMap<>(); // the page each tab's WebView last showed
-    // tabs land() sent to a page the hidden check had just loaded, from cache; the mode goes back once it commits
-    private final Set<WebView> landing = Collections.newSetFromMap(new WeakHashMap<>());
     // JavaScript dialogs per tab: how many since its page started, and the site the user silenced
     private final Map<Tab, Integer> dialogCount = new WeakHashMap<>();
     private final Map<Tab, String> mutedSite = new WeakHashMap<>();
@@ -273,7 +235,7 @@ public class MainActivity extends Activity {
 
         bar.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_GO || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                appLoad(web, toUrl(bar.getText().toString()));
+                guard.appLoad(web, toUrl(bar.getText().toString()));
                 hideKeyboard(bar);
                 web.requestFocus();
                 return true;
@@ -509,7 +471,7 @@ public class MainActivity extends Activity {
             web.onPause();
             web.pauseTimers(); // for every WebView in the app
         }
-        for (Map.Entry<WebView, Pending> e : new ArrayList<>(pending.entrySet())) if (e.getValue().popup) discard(e.getKey());
+        for (Map.Entry<WebView, Guard.Pending> e : new ArrayList<>(guard.pending.entrySet())) if (e.getValue().popup) guard.discard(e.getKey());
         life.sleepOtherTabs();
     }
 
@@ -536,15 +498,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null); // settle and cap checks, restTabs, closing untouched popups
-        if (redirectAsk != null && redirectAsk.isShowing()) redirectAsk.dismiss();
+        if (guard.redirectAsk != null && guard.redirectAsk.isShowing()) guard.redirectAsk.dismiss();
         exitFullscreen();
         for (Tab t : tabs.allTabs()) tabs.dropView(t);
         // hidden popups and jump checks, plus any WebView discard() queued for destroying on the handler emptied above
-        Set<WebView> left = new HashSet<>(pending.keySet());
+        Set<WebView> left = new HashSet<>(guard.pending.keySet());
         ViewGroup content = findViewById(android.R.id.content);
         for (int i = 0; i < content.getChildCount(); i++) if (content.getChildAt(i) instanceof WebView) left.add((WebView) content.getChildAt(i));
-        for (Pending p : pending.values()) if (p.dialog != null && p.dialog.isShowing()) p.dialog.dismiss();
-        pending.clear();
+        for (Guard.Pending p : guard.pending.values()) if (p.dialog != null && p.dialog.isShowing()) p.dialog.dismiss();
+        guard.pending.clear();
         for (WebView v : left) {
             if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
             v.destroy();
@@ -586,12 +548,6 @@ public class MainActivity extends Activity {
                 .setPositiveButton("ปิดทั้งหมด", (d, w) -> tabs.closeAllTabs())
                 .setNegativeButton("ยกเลิก", null)
                 .show();
-    }
-
-    // a hidden WebView is following where this tab is being sent (see checkJump)
-    boolean checking(Tab tab) {
-        for (Pending p : pending.values()) if (!p.popup && p.opener == tab) return true;
-        return false;
     }
 
     private void groupSelected() {
@@ -1428,31 +1384,31 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame()) return false;
                 Uri to = req.getUrl();
-                Pending p = pending.get(view);
-                if (p != null) return !follow(view, p, to.toString(), req.isRedirect());
+                Guard.Pending p = guard.pending.get(view);
+                if (p != null) return !guard.follow(view, p, to.toString(), req.isRedirect());
                 Tab tab = tabs.tabOf.get(view);
                 if (tab == null) return true; // a WebView on its way out (see discard): it goes nowhere
                 if (lensExactTab(view, to.toString())) return true;
                 if (!isWeb(to)) {
                     blocked("ลิงก์เปิดแอปอื่น (" + to.getScheme() + ":)");
-                    appLoads.remove(view);
-                    leaveIfUntouched(tab);
+                    guard.appLoads.remove(view);
+                    guard.leaveIfUntouched(tab);
                     return true;
                 }
                 // redirects are only stopped for sites on the user's blacklist
                 if (isUserBlocked(to.getHost())) {
                     blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(to.getHost()) + ")");
-                    appLoads.remove(view);
-                    leaveIfUntouched(tab);
+                    guard.appLoads.remove(view);
+                    guard.leaveIfUntouched(tab);
                     return true;
                 }
                 // a redirect, or a script jumping without a tap, to another site: follow it out of sight, then block or ask
                 String from = siteOf(view.getUrl()), site = siteOf(to.toString());
-                if (!req.isRedirect()) appLoads.remove(view); // a new navigation ends the trust an app load gave its redirects
+                if (!req.isRedirect()) guard.appLoads.remove(view); // a new navigation ends the trust an app load gave its redirects
                 boolean picked = RedirectRules.picked(req.hasGesture(), req.isRedirect(), fingers.fingerSites(tab), site);
-                if (picked) tapped.put(tab, site);
-                if (RedirectRules.needsCheck(from, site, req.isRedirect(), picked, tapped.get(tab), appLoads.contains(view))) {
-                    checkJump(view, to.toString(), req.hasGesture());
+                if (picked) guard.tapped.put(tab, site);
+                if (RedirectRules.needsCheck(from, site, req.isRedirect(), picked, guard.tapped.get(tab), guard.appLoads.contains(view))) {
+                    guard.checkJump(view, to.toString(), req.hasGesture());
                     return true;
                 }
                 return false;
@@ -1460,11 +1416,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap icon) {
-                Pending p = pending.get(view);
+                Guard.Pending p = guard.pending.get(view);
                 if (p != null) {
                     // a page committed (after any server redirects): check it too, and remember it as the landing
                     // with no hop seen before it, the first page is the link itself, so it counts as the user's pick
-                    if (!url.startsWith("about:") && follow(view, p, url, p.hops > 0)) {
+                    if (!url.startsWith("about:") && guard.follow(view, p, url, p.hops > 0)) {
                         p.landed = url;
                         clearRequested(view);
                     }
@@ -1479,8 +1435,8 @@ public class MainActivity extends Activity {
                     tab.blank = tab.held = false;
                     tab.state = null;
                 }
-                if (tab != null) postedJump(view, tab, url);
-                if (landing.remove(view)) view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // see land()
+                if (tab != null) guard.postedJump(view, tab, url);
+                if (guard.landing.remove(view)) view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // see land()
                 if (tab != null) dialogCount.remove(tab); // a new page gets a fresh allowance of alerts
                 if (view == web && !bar.hasFocus()) bar.setText(url);
                 clearRequested(view);
@@ -1491,16 +1447,16 @@ public class MainActivity extends Activity {
                 // false: don't send Google a report about this visit
                 cb.backToSafety(false);
                 blocked("เว็บอันตรายตาม Google Safe Browsing (" + req.getUrl().getHost() + ")");
-                if (pending.containsKey(view)) drop(view);
-                else leaveIfUntouched(tabs.tabOf.get(view)); // a popup tab nobody touched has nothing safe to go back to
+                if (guard.pending.containsKey(view)) guard.drop(view);
+                else guard.leaveIfUntouched(tabs.tabOf.get(view)); // a popup tab nobody touched has nothing safe to go back to
             }
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 // a form sent by POST skips shouldOverrideUrlLoading; onPageStarted checks where it went (see postedJump)
                 if (req.isForMainFrame() && "POST".equalsIgnoreCase(req.getMethod())) {
-                    posted.put(view, req.getUrl().toString());
-                    appLoads.remove(view); // the app never posts, so where this goes is the page's doing
+                    guard.posted.put(view, req.getUrl().toString());
+                    guard.appLoads.remove(view); // the app never posts, so where this goes is the page's doing
                 }
                 String host = req.getUrl().getHost();
                 // Counts only into a map the main thread made (see attach). One made here could outlive the WebView,
@@ -1520,16 +1476,16 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // a restored tab's first page may have come from cache
-                Pending p = pending.get(view);
+                Guard.Pending p = guard.pending.get(view);
                 if (p == null) pageDone(view, url);
                 // a loader page may still jump somewhere by script, so wait for a quiet moment before deciding
-                else if (!url.startsWith("about:")) settleLater(view, p, 1200);
+                else if (!url.startsWith("about:")) guard.settleLater(view, p, 1200);
             }
 
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 // all WebViews share one renderer, so popups still loading out of sight die with it: just drop them
-                if (pending.containsKey(view)) discard(view);
+                if (guard.pending.containsKey(view)) guard.discard(view);
                 else life.rebuildTab(view, detail.didCrash());
                 return true; // false would take the whole app down with the renderer
             }
@@ -1538,14 +1494,14 @@ public class MainActivity extends Activity {
         w.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message msg) {
-                return openPopup(view, msg);
+                return guard.openPopup(view, msg);
             }
 
             // window.close(): sign-in and payment popups end this way once they are done
             @Override
             public void onCloseWindow(WebView window) {
-                if (pending.containsKey(window)) {
-                    discard(window);
+                if (guard.pending.containsKey(window)) {
+                    guard.discard(window);
                     return;
                 }
                 Tab tab = tabs.tabOf.get(window);
@@ -1576,7 +1532,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onProgressChanged(WebView view, int p) {
-                Pending pp = pending.get(view);
+                Guard.Pending pp = guard.pending.get(view);
                 if (view != web && (pp == null || !pp.popup)) return; // a tapped popup loading out of sight shows here too
                 progress.setProgress(p);
                 progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
@@ -1622,11 +1578,11 @@ public class MainActivity extends Activity {
 
         w.setDownloadListener((url, ua, disposition, mime, length) -> {
             // the page the download came from: the tab itself, or for a popup the tab that opened it
-            Pending p = pending.get(w);
+            Guard.Pending p = guard.pending.get(w);
             WebView from = p == null ? w : p.opener != null && p.opener.view != null ? p.opener.view : web;
             confirmDownload(url, ua, disposition, mime, from == null ? null : from.getUrl());
-            appLoads.remove(w); // the load ended in a file, so no page will commit to end its trust
-            if (pending.containsKey(w)) discard(w); // a popup that was only a download has nothing left to show
+            guard.appLoads.remove(w); // the load ended in a file, so no page will commit to end its trust
+            if (guard.pending.containsKey(w)) guard.discard(w); // a popup that was only a download has nothing left to show
         });
         w.setFindListener((i, count, done) -> {
             if (done && w == web) findCount.setText(count == 0 ? "0/0" : (i + 1) + "/" + count);
@@ -1638,290 +1594,6 @@ public class MainActivity extends Activity {
         w.setOnTouchListener((v, e) -> fingers.onTouch(w, e));
         w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> onPageScroll(w, y, oldY));
         return w;
-    }
-
-    // Tapped popups load in a WebView kept out of sight and become a tab only once they settle on a site that
-    // is not blocked, so a loader page ("Wait a moment, loading...") that jumps to a blocked site never shows.
-    private boolean openPopup(WebView opener, Message msg) {
-        // two popups per tab at a time: a link with target=_blank often comes with an ad that a click handler opens
-        // first, and follow() keeps the one under the finger. A page that opens a stack of them gets the first two.
-        if (popupsOf(opener, tabs.tabOf.get(opener)).size() >= 2) return false;
-        WebView v = hidden(opener, true);
-        ((WebView.WebViewTransport) msg.obj).setWebView(v);
-        msg.sendToTarget();
-        return true;
-    }
-
-    // Popups still loading out of sight that this tab (or, for a WebView that is not a tab, this WebView) opened.
-    private List<WebView> popupsOf(WebView from, Tab tab) {
-        List<WebView> out = new ArrayList<>();
-        for (Map.Entry<WebView, Pending> e : pending.entrySet()) {
-            Pending p = e.getValue();
-            if (p.popup && (tab != null ? p.opener == tab : p.from == from)) out.add(e.getKey());
-        }
-        return out;
-    }
-
-    // A tab is being sent to another site by a redirect or a script. Follow the hops out of sight first,
-    // so a chain that ends on a blocked site stops without a question.
-    // gesture: a tap started it, so ending up where the finger pointed needs no question either
-    private void checkJump(WebView view, String url, boolean gesture) {
-        Tab tab = tabs.tabOf.get(view);
-        if (tab == null) return;
-        if (asking()) return; // pages that keep firing jumps get one question
-        if (checking(tab)) return; // one check per tab at a time
-        WebView v = hidden(view, false);
-        Pending p = pending.get(v);
-        String site = tapped.get(tab);
-        if (site != null && !site.isEmpty()) p.sites.add(site);
-        Set<String> finger = gesture ? fingers.fingerSites(tab) : null;
-        if (finger != null) p.sites.addAll(finger);
-        v.loadUrl(url);
-    }
-
-    // A full WebView attached behind the page and fully transparent, so loader scripts run as if it were on screen.
-    private WebView hidden(WebView from, boolean popup) {
-        WebView v = createWebView();
-        Pending p = new Pending();
-        p.opener = tabs.tabOf.get(from);
-        p.popup = popup;
-        p.from = from;
-        p.finger = popup ? fingers.fingerSites(p.opener) : null;
-        p.openerUrl = from.getUrl();
-        p.openerIndex = from.copyBackForwardList().getCurrentIndex();
-        String site = siteOf(from.getUrl());
-        if (!site.isEmpty()) p.sites.add(site);
-        pending.put(v, p);
-        requested.put(v, new ConcurrentHashMap<>());
-        v.setAlpha(0);
-        v.setFocusable(false);
-        v.setFocusableInTouchMode(false);
-        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        ((ViewGroup) findViewById(android.R.id.content)).addView(v, 0,
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        capLater(v, p, 3);
-        return v;
-    }
-
-    // One hop of a hidden WebView: anything blocked ends it; anything else may load and restarts the quiet wait.
-    private boolean follow(WebView v, Pending p, String url, boolean redirect) {
-        Uri u = Uri.parse(url);
-        if ("about".equals(u.getScheme())) return true;
-        String host = u.getHost();
-        Verdict hop = RedirectRules.hop(isWeb(u), isUserBlocked(host), lists.isAd(host));
-        if (hop == Verdict.BLOCK_APP) blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
-        else if (hop == Verdict.BLOCK_USER) blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
-        else if (hop == Verdict.BLOCK_AD) blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
-        else {
-            // the link a popup opened with is the user's pick, if it is the link under the finger; where it
-            // bounces after that is not
-            String site = siteOf(url);
-            if (p.popup && p.hops == 0 && !redirect && !site.isEmpty()) {
-                List<WebView> others = popupsOf(p.from, p.opener);
-                others.remove(v);
-                if (p.finger != null && p.finger.contains(site)) {
-                    p.sites.add(site);
-                    for (WebView o : others) discard(o); // an ad a click handler opened along with the link
-                } else if (!others.isEmpty()) {
-                    discard(v); // the other popup may be the link that was tapped; one popup asks at most
-                    return false;
-                }
-            }
-            p.hops++;
-            p.seq++;
-            return true;
-        }
-        drop(v);
-        return false;
-    }
-
-    private void settleLater(WebView v, Pending p, long ms) {
-        int seq = ++p.seq;
-        ui.postDelayed(() -> {
-            if (pending.get(v) == p && p.seq == seq && !p.asking) settle(v, p);
-        }, ms);
-    }
-
-    // Pages that never go quiet (endless loaders, slow networks) still get decided: open what loaded, or give up.
-    private void capLater(WebView v, Pending p, int tries) {
-        ui.postDelayed(() -> {
-            if (pending.get(v) != p || p.asking) return;
-            if (p.landed != null) settle(v, p);
-            else if (tries > 1) capLater(v, p, tries - 1);
-            else {
-                if (p.popup) toast("ลิงก์นี้โหลดไม่ขึ้น");
-                discard(v);
-            }
-        }, 5000);
-    }
-
-    // The hidden WebView went quiet: open it, or ask first when it ended up on a site nobody picked.
-    private void settle(WebView v, Pending p) {
-        String url = p.landed;
-        if (url == null) return; // nothing loaded yet; capLater decides
-        String host = Uri.parse(url).getHost();
-        Verdict end = RedirectRules.landing(p.sites, siteOf(url), host != null, asking());
-        if (end == Verdict.GO) {
-            land(v, p);
-            return;
-        }
-        if (end == Verdict.DROP) {
-            drop(v);
-            return;
-        }
-        p.asking = true;
-        p.dialog = redirectAsk = new AlertDialog.Builder(this)
-                .setTitle("ลิงก์นี้จะพาไป " + baseDomain(host))
-                .setMessage(url)
-                .setPositiveButton("ไป", (d, i) -> land(v, p))
-                .setNeutralButton("บล็อก", (d, i) -> {
-                    blockSite(host);
-                    drop(v);
-                })
-                .setNegativeButton("ไม่ไป", (d, i) -> drop(v))
-                .setOnCancelListener(d -> drop(v))
-                .show();
-    }
-
-    // "Go": a popup becomes a tab; a checked jump goes ahead in its tab, straight to where the hops ended.
-    private void land(WebView v, Pending p) {
-        if (pending.get(v) != p) return;
-        if (p.popup) {
-            pending.remove(v);
-            progress.setVisibility(View.GONE);
-            adoptTab(v, p.opener);
-            return;
-        }
-        String url = p.landed;
-        discard(v);
-        if (p.opener == null || !tabs.allTabs().contains(p.opener)) return;
-        WebView o = p.opener.view;
-        if (o != null) {
-            // the check ran a while; if the user went to another page or back in the meantime, stay there
-            // (same place in history and same site: a page that only rewrote its address with replaceState still counts)
-            if (o.copyBackForwardList().getCurrentIndex() != p.openerIndex || !siteOf(o.getUrl()).equals(siteOf(p.openerUrl))) {
-                toast("หน้าเว็บเปลี่ยนไปแล้ว เลยไม่พาไป");
-                return;
-            }
-            untouched.remove(p.opener);
-            // the hidden WebView has just loaded this page, so take it from the cache; the commit sets the mode back
-            o.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-            landing.add(o);
-            appLoad(o, url);
-            return;
-        }
-        untouched.remove(p.opener);
-        // asleep after all (restTabs keeps a tab whose jump is being checked, so this is rare): it opens there when shown
-        p.opener.url = url;
-        p.opener.title = "";
-        p.opener.state = null;
-    }
-
-    // A popup that already loaded out of sight becomes a tab next to the one that opened it.
-    private void adoptTab(WebView w, Tab opener) {
-        if (w.getParent() != null) ((ViewGroup) w.getParent()).removeView(w);
-        w.setAlpha(1);
-        w.setFocusable(true);
-        w.setFocusableInTouchMode(true);
-        w.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        String url = w.getUrl();
-        Tab t = new Tab(url == null ? "" : url, "");
-        tabs.attach(t, w);
-        // its page has loaded already, so the tab takes the mode the WebView has rather than its opener's
-        t.desktop = Tab.DESKTOP_UA.equals(w.getSettings().getUserAgentString());
-        committed.put(w, navOf(w, url));
-        boolean open = opener != null && tabs.allTabs().contains(opener);
-        Group g = open ? tabs.groupOf(opener) : null;
-        if (g != null) g.tabs.add(t);
-        else tabs.entries.add(t);
-        if (open) tabs.openedFrom.put(t, opener);
-        untouched.add(t);
-        tabs.select(t);
-        if (w.getProgress() == 100 && url != null) pageDone(w, url);
-    }
-
-    private void discard(WebView v) {
-        Pending p = pending.remove(v);
-        if (p == null) return;
-        if (p.dialog != null && p.dialog.isShowing()) p.dialog.dismiss();
-        if (p.popup) progress.setVisibility(View.GONE);
-        requested.remove(v);
-        v.stopLoading();
-        // View.post never runs on a view that is not attached, so go through the main looper
-        ui.post(() -> {
-            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
-            v.destroy();
-        });
-    }
-
-    // A check that ends blocked or declined also closes the popup tab it came from, if nobody touched that tab.
-    private void drop(WebView v) {
-        Pending p = pending.get(v);
-        discard(v);
-        if (p != null && !p.popup) leaveIfUntouched(p.opener);
-    }
-
-    // A popup tab nobody touched that tries to leave for a blocked site was only a loader: close it, back to its opener.
-    private void leaveIfUntouched(Tab tab) {
-        if (tab == null || !untouched.remove(tab)) return;
-        ui.post(() -> {
-            if (!tabs.allTabs().contains(tab)) return;
-            tabs.closeToOpener(tab);
-        });
-    }
-
-    // A load the app starts itself; its server redirects pass without a question (see appLoads).
-    void appLoad(WebView v, String url) {
-        appLoads.add(v);
-        v.loadUrl(url);
-    }
-
-    private static Nav navOf(WebView v, String url) {
-        android.webkit.WebBackForwardList list = v.copyBackForwardList();
-        int i = list.getCurrentIndex(), n = list.getSize();
-        return new Nav(siteOf(url), i, n, i + 1 < n ? list.getItemAtIndex(i + 1).getUrl() : null);
-    }
-
-    // A form sent by POST never reaches shouldOverrideUrlLoading, so an ad script could submit one to another site
-    // and no question would come up. Runs as a tab commits a page. A POST that took the tab to another site, with no
-    // form button under the finger, gets a question over the page it brought up, which stays meanwhile: loading the
-    // address again without the form would break card checks (3-D Secure) and sign-ins that post back to a site.
-    private void postedJump(WebView view, Tab tab, String url) {
-        appLoads.remove(view); // a page committed, so the trust an app load gave its redirects ends
-        String post = posted.remove(view);
-        Nav now = navOf(view, url), before = committed.put(view, now);
-        if (!RedirectRules.postedAway(post, url, before, now)) return;
-        String host = Uri.parse(url).getHost();
-        Verdict next = RedirectRules.afterPost(isUserBlocked(host), lists.isAd(host), fingers.fingerOn(tab, now.site), asking());
-        if (next == Verdict.BLOCK_USER || next == Verdict.BLOCK_AD) { // the request itself got an empty page (shouldInterceptRequest)
-            blocked((next == Verdict.BLOCK_USER ? "เว็บที่คุณบล็อกไว้ (" : "ลิงก์โฆษณา (") + baseDomain(host) + ")");
-            undoPost(view, tab, now.index);
-            return;
-        }
-        if (next == Verdict.GO) return;
-        if (next == Verdict.DROP) { // pages that keep firing jumps get one question
-            undoPost(view, tab, now.index);
-            return;
-        }
-        redirectAsk = new AlertDialog.Builder(this)
-                .setTitle("หน้าเว็บส่งข้อมูลแล้วพาไป " + now.site)
-                .setMessage("ถ้ากำลังจ่ายเงิน ยืนยันบัตร หรือล็อกอินอยู่ กดไปต่อ ถ้าไม่ได้ตั้งใจมาที่นี่ กดไม่ไปเพื่อกลับหน้าเดิม\n\n" + url)
-                .setPositiveButton("ไปต่อ", null)
-                .setNeutralButton("บล็อก", (d, i) -> {
-                    blockSite(host);
-                    undoPost(view, tab, now.index);
-                })
-                .setNegativeButton("ไม่ไป", (d, i) -> undoPost(view, tab, now.index))
-                .setOnCancelListener(d -> undoPost(view, tab, now.index))
-                .show();
-    }
-
-    // Takes a tab off the page a form sent it to, unless the user has moved on since. A popup tab nobody touched closes.
-    private void undoPost(WebView view, Tab tab, int index) {
-        if (!tabs.allTabs().contains(tab) || tab.view != view || view.copyBackForwardList().getCurrentIndex() != index) return;
-        if (untouched.contains(tab)) leaveIfUntouched(tab);
-        else if (view.canGoBack()) view.goBack();
-        else view.loadUrl("about:blank");
     }
 
     // alert, confirm, prompt and "leave this page?". Only the tab on screen shows them, at most DIALOGS_PER_PAGE per
@@ -1958,7 +1630,7 @@ public class MainActivity extends Activity {
             if (answered[0]) return;
             answered[0] = true;
             if (mute.isChecked()) mutedSite.put(tab, site);
-            if (!ok && kind == JS_LEAVE) appLoads.remove(view); // staying cancels the load that asked to leave
+            if (!ok && kind == JS_LEAVE) guard.appLoads.remove(view); // staying cancels the load that asked to leave
             if (!ok) result.cancel();
             else if (field != null) ((JsPromptResult) result).confirm(field.getText().toString());
             else result.confirm();
@@ -1978,7 +1650,7 @@ public class MainActivity extends Activity {
     }
 
     // What a tab does once its page has finished loading.
-    private void pageDone(WebView view, String url) {
+    void pageDone(WebView view, String url) {
         applyHidden(view, url, false);
         if (view == web && !bar.hasFocus()) bar.setText(url);
         Tab tab = tabs.tabOf.get(view);
@@ -2543,7 +2215,7 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("แปลหน้านี้เป็น")
-                .setItems(names, (d, i) -> appLoad(web, "https://translate.google.com/translate?sl=auto&tl="
+                .setItems(names, (d, i) -> guard.appLoad(web, "https://translate.google.com/translate?sl=auto&tl="
                         + LANGS[i] + "&u=" + Uri.encode(url)))
                 .setNegativeButton("ยกเลิก", null)
                 .show();
@@ -2592,11 +2264,11 @@ public class MainActivity extends Activity {
 
     // ---- user blacklist ----
 
-    private boolean isUserBlocked(String host) {
+    boolean isUserBlocked(String host) {
         return lists.isMine(host);
     }
 
-    private void blockSite(String host) {
+    void blockSite(String host) {
         if (host == null) return;
         String site = baseDomain(host);
         lists.mine.add(site);
@@ -2984,7 +2656,7 @@ public class MainActivity extends Activity {
                     History.Visit v = visitAt(holder[0]);
                     if (v == null) return;
                     dlg[0].dismiss();
-                    appLoad(web, v.url);
+                    guard.appLoad(web, v.url);
                 });
                 card.setOnLongClickListener(x -> {
                     History.Visit v = visitAt(holder[0]);
@@ -3074,7 +2746,7 @@ public class MainActivity extends Activity {
         }
         AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle(title).setNegativeButton("ปิด", null);
         if (n == 0) d.setMessage("ยังไม่มีรายการ");
-        else d.setItems(names, (dlg, i) -> appLoad(web, urls[i]));
+        else d.setItems(names, (dlg, i) -> guard.appLoad(web, urls[i]));
         if (extra != null) d.setNeutralButton(extra, (dlg, i) -> extraAction.run());
         d.show();
     }
@@ -3174,7 +2846,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void blocked(String what) {
+    void blocked(String what) {
         toast("บล็อกแล้ว: " + what);
     }
 
