@@ -27,6 +27,9 @@ public class ScriptsTest {
         assertNotNull(files);
         assertTrue(files.length >= 11);
         for (File f : files) {
+            // Mozilla's Readability files stay as upstream ships them, and reader_extract.js wraps them;
+            // Reader reads all three whole (AppPages.raw), not through Scripts
+            if (f.getName().startsWith("readability") || f.getName().equals("reader_extract.js")) continue;
             String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             assertTrue(f.getName(), text.startsWith("//"));
             String script = Scripts.strip(text);

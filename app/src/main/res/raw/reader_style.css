@@ -1,0 +1,173 @@
+/*
+ * Reader mode styles. ReaderPage.build() puts this file in the page's first style block and sets
+ * --scale (the text size, 1 = 100%) in the second. The class on the html element picks light or dark
+ * colours. Keep angle brackets out of this file: it goes inside a style element as it is.
+ */
+
+:root {
+  /* "dark" in here too: in the app's dark mode WebView darkens any page that says it is light only, and
+     that would undo a light reader picked on purpose. The colours below stay light all the same. */
+  color-scheme: light dark;
+  --bg: #faf9f6;
+  --fg: #202124;
+  --muted: #5f6368;
+  --link: #0b57d0;
+  --rule: #e2dfd8;
+  --bar: #f1efea;
+  --code: #efede8;
+}
+
+html.dark {
+  color-scheme: dark;
+  --bg: #141414;
+  --fg: #e4e4e4;
+  --muted: #a3a3a3;
+  --link: #8ab4f8;
+  --rule: #303030;
+  --bar: #1d1d1d;
+  --code: #242424;
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  /* Android ships Noto Sans Thai. The others are for a desktop browser when testing the page there. */
+  font-family: "Noto Sans Thai", "Noto Sans Thai UI", "Sarabun", "Leelawadee UI", "Thonburi", sans-serif;
+  font-size: calc(18px * var(--scale, 1));
+  /* Thai stacks vowels and tone marks above and below the letters, so lines need more room than Latin text */
+  line-height: 1.85;
+  overflow-wrap: break-word;
+}
+
+/* The bar keeps its own size when the reader makes the text bigger. */
+.bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--rule);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.exit {
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 8px 0;
+}
+
+.site {
+  margin-inline-start: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+main {
+  max-width: 40em;
+  margin: 0 auto;
+  padding: 4px 20px 72px;
+}
+
+h1 {
+  font-size: 1.55em;
+  line-height: 1.45;
+  margin: 0.9em 0 0.35em;
+}
+
+.byline {
+  color: var(--muted);
+  font-size: 0.85em;
+  margin: 0 0 1.4em;
+}
+
+.content h1, .content h2, .content h3, .content h4, .content h5, .content h6 {
+  line-height: 1.45;
+  margin: 1.4em 0 0.5em;
+}
+.content h1 { font-size: 1.35em; }
+.content h2 { font-size: 1.25em; }
+.content h3 { font-size: 1.12em; }
+.content h4, .content h5, .content h6 { font-size: 1em; }
+
+.content p, .content ul, .content ol, .content dl, .content table, .content pre {
+  margin: 0 0 1em;
+}
+
+a {
+  color: var(--link);
+}
+
+/* Nothing from the article may be wider than the column. */
+img, picture, figure, table, pre, video {
+  max-width: 100%;
+}
+
+img {
+  height: auto;
+}
+
+figure img, .content > img, .content p > img:only-child {
+  display: block;
+  margin: 1em auto;
+}
+
+figure {
+  margin: 1.2em 0;
+}
+
+figcaption {
+  color: var(--muted);
+  font-size: 0.85em;
+  text-align: center;
+}
+
+blockquote {
+  margin: 1em 0;
+  padding-inline-start: 1em;
+  border-inline-start: 3px solid var(--rule);
+  color: var(--muted);
+}
+
+pre, code, kbd, samp {
+  font-family: monospace;
+  font-size: 0.9em;
+  background: var(--code);
+}
+
+pre {
+  padding: 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+td, th {
+  border: 1px solid var(--rule);
+  padding: 4px 8px;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 2em 0;
+}
