@@ -112,6 +112,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
+import com.safebrowser.RedirectRules.Nav;
+import com.safebrowser.RedirectRules.Verdict;
+
 import static com.safebrowser.Hosts.baseDomain;
 import static com.safebrowser.Hosts.isGoogle;
 import static com.safebrowser.Hosts.isYouTube;
@@ -120,7 +123,6 @@ import static com.safebrowser.Hosts.siteOf;
 import static com.safebrowser.Urls.HOME;
 import static com.safebrowser.Urls.cap;
 import static com.safebrowser.Urls.isWeb;
-import static com.safebrowser.Urls.noFragment;
 import static com.safebrowser.Urls.toUrl;
 
 public class MainActivity extends Activity {
@@ -325,6 +327,12 @@ public class MainActivity extends Activity {
     private boolean pullOk; // this touch started at the top of the page and of any scrolling box under the finger
     private int touchSeq;
     private AlertDialog redirectAsk;
+
+    // a redirect question is on screen; pages that keep firing jumps get one question
+    private boolean asking() {
+        return redirectAsk != null && redirectAsk.isShowing();
+    }
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     // WebViews that follow a link's hops out of sight before anything is shown (see openPopup and checkJump)
     private final Map<WebView, Pending> pending = new HashMap<>();
@@ -376,18 +384,6 @@ public class MainActivity extends Activity {
         Finger(float x, float y) {
             this.x = x;
             this.y = y;
-        }
-    }
-
-    private static final class Nav {
-        final String site, forward; // forward: the URL one step ahead in history, if there is one
-        final int index, size;
-
-        Nav(String site, int index, int size, String forward) {
-            this.site = site;
-            this.index = index;
-            this.size = size;
-            this.forward = forward;
         }
     }
 
@@ -2151,12 +2147,9 @@ public class MainActivity extends Activity {
                 // a redirect, or a script jumping without a tap, to another site: follow it out of sight, then block or ask
                 String from = siteOf(view.getUrl()), site = siteOf(to.toString());
                 if (!req.isRedirect()) appLoads.remove(view); // a new navigation ends the trust an app load gave its redirects
-                // A tap is the user's pick only when it goes where the link (or form) under the finger points. A page
-                // that sends every tap to an ad, whatever was under the finger, gets the same question as a script jump.
-                boolean picked = req.hasGesture() && !req.isRedirect() && fingerOn(tab, site);
+                boolean picked = RedirectRules.picked(req.hasGesture(), req.isRedirect(), fingerSites(tab), site);
                 if (picked) tapped.put(tab, site);
-                if (!picked && !from.isEmpty() && !from.equals(site)
-                        && !(req.isRedirect() && (site.equals(tapped.get(tab)) || appLoads.contains(view)))) {
+                if (RedirectRules.needsCheck(from, site, req.isRedirect(), picked, tapped.get(tab), appLoads.contains(view))) {
                     checkJump(view, to.toString(), req.hasGesture());
                     return true;
                 }
@@ -2393,7 +2386,7 @@ public class MainActivity extends Activity {
     private void checkJump(WebView view, String url, boolean gesture) {
         Tab tab = tabOf.get(view);
         if (tab == null) return;
-        if (redirectAsk != null && redirectAsk.isShowing()) return; // pages that keep firing jumps get one question
+        if (asking()) return; // pages that keep firing jumps get one question
         if (checking(tab)) return; // one check per tab at a time
         WebView v = hidden(view, false);
         Pending p = pending.get(v);
@@ -2433,9 +2426,10 @@ public class MainActivity extends Activity {
         Uri u = Uri.parse(url);
         if ("about".equals(u.getScheme())) return true;
         String host = u.getHost();
-        if (!isWeb(u)) blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
-        else if (isUserBlocked(host)) blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
-        else if (lists.isAd(host)) blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
+        Verdict hop = RedirectRules.hop(isWeb(u), isUserBlocked(host), lists.isAd(host));
+        if (hop == Verdict.BLOCK_APP) blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
+        else if (hop == Verdict.BLOCK_USER) blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
+        else if (hop == Verdict.BLOCK_AD) blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
         else {
             // the link a popup opened with is the user's pick, if it is the link under the finger; where it
             // bounces after that is not
@@ -2483,13 +2477,14 @@ public class MainActivity extends Activity {
     private void settle(WebView v, Pending p) {
         String url = p.landed;
         if (url == null) return; // nothing loaded yet; capLater decides
-        if (p.sites.contains(siteOf(url))) {
+        String host = Uri.parse(url).getHost();
+        Verdict end = RedirectRules.landing(p.sites, siteOf(url), host != null, asking());
+        if (end == Verdict.GO) {
             land(v, p);
             return;
         }
-        String host = Uri.parse(url).getHost();
-        if (host == null || (redirectAsk != null && redirectAsk.isShowing())) {
-            drop(v); // pages that keep firing jumps get one question
+        if (end == Verdict.DROP) {
+            drop(v);
             return;
         }
         p.asking = true;
@@ -2693,18 +2688,16 @@ public class MainActivity extends Activity {
         appLoads.remove(view); // a page committed, so the trust an app load gave its redirects ends
         String post = posted.remove(view);
         Nav now = navOf(view, url), before = committed.put(view, now);
-        if (post == null || !noFragment(url).equals(noFragment(post)) || before == null || before.site.isEmpty()
-                || now.site.isEmpty() || before.site.equals(now.site)) return;
-        // back or forward onto a page that came from a form: the browser sends it again, and the user asked for that
-        if (now.index < before.index || (now.index == before.index + 1 && now.size == before.size && url.equals(before.forward))) return;
+        if (!RedirectRules.postedAway(post, url, before, now)) return;
         String host = Uri.parse(url).getHost();
-        if (isUserBlocked(host) || lists.isAd(host)) { // the request itself got an empty page (shouldInterceptRequest)
-            blocked((isUserBlocked(host) ? "เว็บที่คุณบล็อกไว้ (" : "ลิงก์โฆษณา (") + baseDomain(host) + ")");
+        Verdict next = RedirectRules.afterPost(isUserBlocked(host), lists.isAd(host), fingerOn(tab, now.site), asking());
+        if (next == Verdict.BLOCK_USER || next == Verdict.BLOCK_AD) { // the request itself got an empty page (shouldInterceptRequest)
+            blocked((next == Verdict.BLOCK_USER ? "เว็บที่คุณบล็อกไว้ (" : "ลิงก์โฆษณา (") + baseDomain(host) + ")");
             undoPost(view, tab, now.index);
             return;
         }
-        if (fingerOn(tab, now.site)) return;
-        if (redirectAsk != null && redirectAsk.isShowing()) { // pages that keep firing jumps get one question
+        if (next == Verdict.GO) return;
+        if (next == Verdict.DROP) { // pages that keep firing jumps get one question
             undoPost(view, tab, now.index);
             return;
         }
