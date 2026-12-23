@@ -74,13 +74,13 @@ final class Blocker {
     // Network thread, for every request a page makes. It may only touch what is safe from there: the request
     // counts, the block lists and the guard's synchronized appLoads and posted.
     WebResourceResponse intercept(WebView view, WebResourceRequest req) {
-        // a form sent by POST skips shouldOverrideUrlLoading; onPageStarted checks where it went (see postedJump)
+        // a form sent by POST skips shouldOverrideUrlLoading; onPageStarted checks where it went (see Guard.postedJump)
         if (req.isForMainFrame() && "POST".equalsIgnoreCase(req.getMethod())) {
             act.guard.posted.put(view, req.getUrl().toString());
             act.guard.appLoads.remove(view); // the app never posts, so where this goes is the page's doing
         }
         String host = req.getUrl().getHost();
-        // Counts only into a map the main thread made (see attach). One made here could outlive the WebView,
+        // Counts only into a map the main thread made (see Tabs.attach). One made here could outlive the WebView,
         // since dropView and discard may have removed its map, and destroyed it, a moment before.
         Map<String, Integer> seen = host == null ? null : requested.get(view);
         if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);
@@ -89,7 +89,7 @@ final class Blocker {
         return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
     }
 
-    // A new page starts a new count. The map itself stays, since only the main thread may add one (see attach).
+    // A new page starts a new count. The map itself stays, since only the main thread may add one (see Tabs.attach).
     void clearRequested(WebView v) {
         Map<String, Integer> seen = requested.get(v);
         if (seen != null) seen.clear();

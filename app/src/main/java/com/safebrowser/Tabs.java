@@ -139,7 +139,7 @@ final class Tabs {
             // Out of sight it waits asleep for a loading slot. A burst of links opened in the background would
             // otherwise all load at once in the one renderer.
             act.life.loadQueue.add(t);
-            act.life.restSoon(); // restTabs starts it once a slot is free (see pumpLoads)
+            act.life.restSoon(); // restTabs starts it once a slot is free (see TabLife.pumpLoads)
             act.switcher.updateTabUi();
             return t;
         }

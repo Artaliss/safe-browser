@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 // The JavaScript the app puts into pages, from res/raw/*.js, read once per process. Each file starts with
 // comment lines that explain it; those are dropped, and the rest goes to the page exactly as it is in the file.
 final class Scripts {
-    final String adClean; // called with the app's ad hosts, installed in every page (see WebViews.create)
+    final String adClean; // called with the app's ad hosts, installed in every page (see WebViews.createWebView)
     final String topCheck; // installed with adClean; window.__sbTop(x, y)
     final String topAt; // topCheck as a function of (x, y), for WebViews without document-start scripts
     final String fingerStart; // window.__sbFinger(x, y), installed at document start (see Fingers)

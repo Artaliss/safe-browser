@@ -18,8 +18,8 @@ import java.util.function.Consumer;
 import static com.safebrowser.Hosts.isGoogle;
 import static com.safebrowser.Hosts.isYouTube;
 
-// Makes each tab's WebView with the app's settings, scripts and listeners, and does what a tab needs once its
-// page has loaded.
+// Makes each tab's WebView with the app's settings, scripts and listeners, does what a tab needs once its page
+// has loaded, and has the small WebView helpers the other parts share.
 final class WebViews {
     private final MainActivity act;
 

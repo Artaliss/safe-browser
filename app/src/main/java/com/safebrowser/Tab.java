@@ -23,7 +23,7 @@ final class Tab {
     Bitmap icon; // favicon as it was when it last slept, for the group strip
     long loadingUntil; // uptimeMillis; opened out of sight, it keeps its WebView until its page finishes or this passes
     long rebuiltAt; // uptimeMillis when its renderer last died on screen and it was reloaded; 0 if never
-    boolean desktop; // desktop mode; every WebView the tab gets is set up for it (see applyDesktop)
+    boolean desktop; // desktop mode; every WebView the tab gets is set up for it (see Tabs.applyDesktop)
     boolean asking; // restTabs asked the page whether sleep would lose anything, and the answer isn't back
     boolean idle; // the page answered that nothing would be lost, so restTabs puts the tab to sleep
 

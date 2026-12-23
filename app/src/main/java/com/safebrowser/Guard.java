@@ -58,7 +58,7 @@ final class Guard {
         boolean asking;
         AlertDialog dialog;
         WebView from; // the WebView whose page started this
-        Set<String> finger; // sites of the link or form under the user's finger when it started (see noteFingerTarget)
+        Set<String> finger; // sites of the link or form under the user's finger when it started (see Fingers.noteFingerTarget)
         // where the opener was when the check started; land() gives up if the user has moved on since
         String openerUrl;
         int openerIndex = -1;

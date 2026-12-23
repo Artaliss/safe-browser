@@ -41,6 +41,9 @@ import java.util.concurrent.Executors;
 import static com.safebrowser.Urls.isWeb;
 import static com.safebrowser.Urls.toUrl;
 
+// The browser's one screen. It holds what every part shares (prefs, the tab on screen and its WebView, the main
+// views, the page scripts), makes the parts, and hands Android's callbacks to them. The parts keep this activity
+// and reach each other through it: act.tabs, act.guard and so on.
 public class MainActivity extends Activity {
     static final int REQ_FILE = 1;
     static final int REQ_IMAGE = 2;
