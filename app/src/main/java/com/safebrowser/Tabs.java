@@ -133,7 +133,7 @@ final class Tabs {
 
     Tab newTab(String url, Group group, boolean focus) {
         Tab t = new Tab(url, "");
-        if (focus) attach(t, act.createWebView());
+        if (focus) attach(t, act.webs.createWebView());
         if (group != null && entries.contains(group)) group.tabs.add(t);
         else entries.add(t);
         if (focus) select(t);

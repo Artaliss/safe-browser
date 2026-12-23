@@ -1,7 +1,6 @@
 package com.safebrowser;
 
 import android.content.Context;
-
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ClipData;

@@ -1,7 +1,6 @@
 package com.safebrowser;
 
 import android.content.Context;
-
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;

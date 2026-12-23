@@ -49,7 +49,7 @@ final class TabLife {
         busy.remove(t);
         t.asking = t.idle = false; // its page is asked again, if need be, once it is off screen
         if (t.view == null) {
-            act.tabs.attach(t, act.createWebView());
+            act.tabs.attach(t, act.webs.createWebView());
             if (t.desktop) act.tabs.applyDesktop(t);
             t.blank = true;
         }
@@ -204,7 +204,7 @@ final class TabLife {
                 continue;
             }
             loadQueue.remove(i);
-            act.tabs.attach(t, act.createWebView());
+            act.tabs.attach(t, act.webs.createWebView());
             if (t.desktop) act.tabs.applyDesktop(t);
             t.loadingUntil = now + LOAD_MS;
             t.view.loadUrl(act.tabs.urlOf(t));

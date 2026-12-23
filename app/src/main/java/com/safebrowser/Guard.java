@@ -121,7 +121,7 @@ final class Guard {
 
     // A full WebView attached behind the page and fully transparent, so loader scripts run as if it were on screen.
     private WebView hidden(WebView from, boolean popup) {
-        WebView v = act.createWebView();
+        WebView v = act.webs.createWebView();
         Pending p = new Pending();
         p.opener = act.tabs.tabOf.get(from);
         p.popup = popup;
@@ -277,7 +277,7 @@ final class Guard {
         if (open) act.tabs.openedFrom.put(t, opener);
         untouched.add(t);
         act.tabs.select(t);
-        if (w.getProgress() == 100 && url != null) act.pageDone(w, url);
+        if (w.getProgress() == 100 && url != null) act.webs.pageDone(w, url);
     }
 
     void discard(WebView v) {

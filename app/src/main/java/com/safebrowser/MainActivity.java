@@ -1,17 +1,14 @@
 package com.safebrowser;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Message;
 import android.view.ContextMenu;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -19,24 +16,15 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.webkit.JsPromptResult;
-import android.webkit.JsResult;
-import android.webkit.SafeBrowsingResponse;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
 
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
-import androidx.webkit.WebSettingsCompat;
-import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import org.json.JSONArray;
@@ -44,22 +32,17 @@ import org.json.JSONException;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import static com.safebrowser.Hosts.baseDomain;
-import static com.safebrowser.Hosts.isGoogle;
-import static com.safebrowser.Hosts.isYouTube;
-import static com.safebrowser.Hosts.siteOf;
 import static com.safebrowser.Urls.isWeb;
 import static com.safebrowser.Urls.toUrl;
 
 public class MainActivity extends Activity {
-    private static final int REQ_FILE = 1;
+    static final int REQ_FILE = 1;
     static final int REQ_IMAGE = 2;
     Tab cur; // current tab
     WebView web; // cur's WebView; select() keeps the two in step
@@ -79,7 +62,7 @@ public class MainActivity extends Activity {
     String startScript, cleanScript; // see onCreate
     boolean dark;
 
-    private ValueCallback<Uri[]> fileCallback;
+    ValueCallback<Uri[]> fileCallback;
 
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
     // this activity; the work starts in onCreate.
@@ -102,6 +85,7 @@ public class MainActivity extends Activity {
     final BlockDialogs blockDialogs = new BlockDialogs(this);
     final JsDialogs jsDialogs = new JsDialogs(this);
     final Menus menus = new Menus(this);
+    final WebViews webs = new WebViews(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -286,240 +270,6 @@ public class MainActivity extends Activity {
         g.setStroke(Math.round(strokeDp * d), stroke);
         g.setCornerRadius(radiusDp * d);
         return g;
-    }
-
-    // ---- WebView setup ----
-
-    WebView createWebView() {
-        WebView w = new WebView(this);
-        // video players usually sit in another site's iframe, which evaluateJavascript never reaches
-        if (docStart) WebViewCompat.addDocumentStartJavaScript(w, startScript, Collections.singleton("*"));
-        WebSettings s = w.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        // window.open / target=_blank go through onCreateWindow, which checks them
-        s.setSupportMultipleWindows(true);
-        s.setJavaScriptCanOpenWindowsAutomatically(false);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setSafeBrowsingEnabled(true); // on by default too, but a WebView update or a policy could turn it off
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
-        // darkens sites that have no dark style of their own; needs the Dark (non-light) theme on targetSdk 33+
-        if (dark && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING))
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, true);
-
-        w.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                if (!req.isForMainFrame()) return false;
-                Uri to = req.getUrl();
-                Guard.Pending p = guard.pending.get(view);
-                if (p != null) return !guard.follow(view, p, to.toString(), req.isRedirect());
-                Tab tab = tabs.tabOf.get(view);
-                if (tab == null) return true; // a WebView on its way out (see discard): it goes nowhere
-                if (images.lensExactTab(view, to.toString())) return true;
-                if (!isWeb(to)) {
-                    blocked("ลิงก์เปิดแอปอื่น (" + to.getScheme() + ":)");
-                    guard.appLoads.remove(view);
-                    guard.leaveIfUntouched(tab);
-                    return true;
-                }
-                // redirects are only stopped for sites on the user's blacklist
-                if (blocker.isUserBlocked(to.getHost())) {
-                    blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(to.getHost()) + ")");
-                    guard.appLoads.remove(view);
-                    guard.leaveIfUntouched(tab);
-                    return true;
-                }
-                // a redirect, or a script jumping without a tap, to another site: follow it out of sight, then block or ask
-                String from = siteOf(view.getUrl()), site = siteOf(to.toString());
-                if (!req.isRedirect()) guard.appLoads.remove(view); // a new navigation ends the trust an app load gave its redirects
-                boolean picked = RedirectRules.picked(req.hasGesture(), req.isRedirect(), fingers.fingerSites(tab), site);
-                if (picked) guard.tapped.put(tab, site);
-                if (RedirectRules.needsCheck(from, site, req.isRedirect(), picked, guard.tapped.get(tab), guard.appLoads.contains(view))) {
-                    guard.checkJump(view, to.toString(), req.hasGesture());
-                    return true;
-                }
-                return false;
-            }
-
-            @Override
-            public void onPageStarted(WebView view, String url, Bitmap icon) {
-                Guard.Pending p = guard.pending.get(view);
-                if (p != null) {
-                    // a page committed (after any server redirects): check it too, and remember it as the landing
-                    // with no hop seen before it, the first page is the link itself, so it counts as the user's pick
-                    if (!url.startsWith("about:") && guard.follow(view, p, url, p.hops > 0)) {
-                        p.landed = url;
-                        blocker.clearRequested(view);
-                    }
-                    return;
-                }
-                if (images.lensExactTab(view, url)) {
-                    view.stopLoading();
-                    return;
-                }
-                Tab tab = tabs.tabOf.get(view);
-                if (tab != null && tab.blank) { // something loaded into a blank tab, from the address bar say
-                    tab.blank = tab.held = false;
-                    tab.state = null;
-                }
-                if (tab != null) guard.postedJump(view, tab, url);
-                if (guard.landing.remove(view)) view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // see land()
-                if (tab != null) jsDialogs.dialogCount.remove(tab); // a new page gets a fresh allowance of alerts
-                if (view == web && !bar.hasFocus()) bar.setText(url);
-                blocker.clearRequested(view);
-            }
-
-            @Override
-            public void onSafeBrowsingHit(WebView view, WebResourceRequest req, int threat, SafeBrowsingResponse cb) {
-                // false: don't send Google a report about this visit
-                cb.backToSafety(false);
-                blocked("เว็บอันตรายตาม Google Safe Browsing (" + req.getUrl().getHost() + ")");
-                if (guard.pending.containsKey(view)) guard.drop(view);
-                else guard.leaveIfUntouched(tabs.tabOf.get(view)); // a popup tab nobody touched has nothing safe to go back to
-            }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                return blocker.intercept(view, req);
-            }
-
-            @Override
-            public void onPageCommitVisible(WebView view, String url) {
-                hider.applyHidden(view, url); // a new document: it needs the rules even when they are the same as before
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // a restored tab's first page may have come from cache
-                Guard.Pending p = guard.pending.get(view);
-                if (p == null) pageDone(view, url);
-                // a loader page may still jump somewhere by script, so wait for a quiet moment before deciding
-                else if (!url.startsWith("about:")) guard.settleLater(view, p, 1200);
-            }
-
-            @Override
-            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
-                // all WebViews share one renderer, so popups still loading out of sight die with it: just drop them
-                if (guard.pending.containsKey(view)) guard.discard(view);
-                else life.rebuildTab(view, detail.didCrash());
-                return true; // false would take the whole app down with the renderer
-            }
-        });
-
-        w.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message msg) {
-                return guard.openPopup(view, msg);
-            }
-
-            // window.close(): sign-in and payment popups end this way once they are done
-            @Override
-            public void onCloseWindow(WebView window) {
-                if (guard.pending.containsKey(window)) {
-                    guard.discard(window);
-                    return;
-                }
-                Tab tab = tabs.tabOf.get(window);
-                if (tab != null) ui.post(() -> {
-                    if (tabs.allTabs().contains(tab)) tabs.closeToOpener(tab);
-                });
-            }
-
-            @Override
-            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
-                return jsDialogs.jsDialog(view, url, message, null, result, JsDialogs.JS_ALERT);
-            }
-
-            @Override
-            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-                return jsDialogs.jsDialog(view, url, message, null, result, JsDialogs.JS_CONFIRM);
-            }
-
-            @Override
-            public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
-                return jsDialogs.jsDialog(view, url, message, value, result, JsDialogs.JS_PROMPT);
-            }
-
-            @Override
-            public boolean onJsBeforeUnload(WebView view, String url, String message, JsResult result) {
-                return jsDialogs.jsDialog(view, url, message, null, result, JsDialogs.JS_LEAVE);
-            }
-
-            @Override
-            public void onProgressChanged(WebView view, int p) {
-                Guard.Pending pp = guard.pending.get(view);
-                if (view != web && (pp == null || !pp.popup)) return; // a tapped popup loading out of sight shows here too
-                progress.setProgress(p);
-                progress.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
-                if (p == 100) pull.setRefreshing(false);
-            }
-
-            @Override
-            public void onShowCustomView(View v, CustomViewCallback cb) {
-                full.enterFullscreen(v, cb);
-            }
-
-            @Override
-            public void onReceivedIcon(WebView view, Bitmap icon) {
-                strip.refreshStripFor(view);
-            }
-
-            @Override
-            public void onHideCustomView() {
-                full.exitFullscreen();
-            }
-
-            @Override
-            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
-                if (fileCallback != null) fileCallback.onReceiveValue(null);
-                fileCallback = cb;
-                try {
-                    startActivityForResult(params.createIntent(), REQ_FILE);
-                    return true;
-                } catch (ActivityNotFoundException e) {
-                    fileCallback = null;
-                    return false;
-                }
-            }
-        });
-
-        w.setDownloadListener((url, ua, disposition, mime, length) -> {
-            // the page the download came from: the tab itself, or for a popup the tab that opened it
-            Guard.Pending p = guard.pending.get(w);
-            WebView from = p == null ? w : p.opener != null && p.opener.view != null ? p.opener.view : web;
-            downloads.confirmDownload(url, ua, disposition, mime, from == null ? null : from.getUrl());
-            guard.appLoads.remove(w); // the load ended in a file, so no page will commit to end its trust
-            if (guard.pending.containsKey(w)) guard.discard(w); // a popup that was only a download has nothing left to show
-        });
-        w.setFindListener((i, count, done) -> {
-            if (done && w == web) find.findCount.setText(count == 0 ? "0/0" : (i + 1) + "/" + count);
-        });
-        registerForContextMenu(w);
-        // see finger_start.js; without document-start scripts there is no probe, and only plain links count as a pick
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-            WebViewCompat.addDocumentStartJavaScript(w, scripts.fingerStart, Collections.singleton("*"));
-        w.setOnTouchListener((v, e) -> fingers.onTouch(w, e));
-        w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> bars.onPageScroll(w, y, oldY));
-        return w;
-    }
-
-    // What a tab does once its page has finished loading.
-    void pageDone(WebView view, String url) {
-        hider.applyHidden(view, url, false);
-        if (view == web && !bar.hasFocus()) bar.setText(url);
-        Tab tab = tabs.tabOf.get(view);
-        if (tab != null) tab.loadingUntil = 0;
-        if (view != web) life.restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
-        library.addHistory(view.getTitle(), url);
-        strip.refreshStripFor(view);
-        String host = Uri.parse(url).getHost();
-        // Google's own search overlays look like full-screen layers; leave its pages alone
-        if (!isGoogle(host)) view.evaluateJavascript(scripts.uncoverAuto, null);
-        if (isYouTube(host)) view.evaluateJavascript(scripts.skipYtAds, null);
     }
 
     @Override

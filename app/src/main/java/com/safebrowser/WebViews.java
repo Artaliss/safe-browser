@@ -1,0 +1,81 @@
+package com.safebrowser;
+
+import android.net.Uri;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import java.util.Collections;
+
+import static com.safebrowser.Hosts.isGoogle;
+import static com.safebrowser.Hosts.isYouTube;
+
+// Makes each tab's WebView with the app's settings, scripts and listeners, and does what a tab needs once its
+// page has loaded.
+final class WebViews {
+    private final MainActivity act;
+
+    WebViews(MainActivity act) {
+        this.act = act;
+    }
+
+    WebView createWebView() {
+        WebView w = new WebView(act);
+        // video players usually sit in another site's iframe, which evaluateJavascript never reaches
+        if (act.docStart) WebViewCompat.addDocumentStartJavaScript(w, act.startScript, Collections.singleton("*"));
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        // window.open / target=_blank go through onCreateWindow, which checks them
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSafeBrowsingEnabled(true); // on by default too, but a WebView update or a policy could turn it off
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        // darkens sites that have no dark style of their own; needs the Dark (non-light) theme on targetSdk 33+
+        if (act.dark && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING))
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, true);
+
+        w.setWebViewClient(new PageClient(act));
+        w.setWebChromeClient(new ChromeClient(act));
+        w.setDownloadListener((url, ua, disposition, mime, length) -> {
+            // the page the download came from: the tab itself, or for a popup the tab that opened it
+            Guard.Pending p = act.guard.pending.get(w);
+            WebView from = p == null ? w : p.opener != null && p.opener.view != null ? p.opener.view : act.web;
+            act.downloads.confirmDownload(url, ua, disposition, mime, from == null ? null : from.getUrl());
+            act.guard.appLoads.remove(w); // the load ended in a file, so no page will commit to end its trust
+            if (act.guard.pending.containsKey(w)) act.guard.discard(w); // a popup that was only a download has nothing left to show
+        });
+        w.setFindListener((i, count, done) -> {
+            if (done && w == act.web) act.find.findCount.setText(count == 0 ? "0/0" : (i + 1) + "/" + count);
+        });
+        act.registerForContextMenu(w);
+        // see finger_start.js; without document-start scripts there is no probe, and only plain links count as a pick
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            WebViewCompat.addDocumentStartJavaScript(w, act.scripts.fingerStart, Collections.singleton("*"));
+        w.setOnTouchListener((v, e) -> act.fingers.onTouch(w, e));
+        w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> act.bars.onPageScroll(w, y, oldY));
+        return w;
+    }
+
+    // What a tab does once its page has finished loading.
+    void pageDone(WebView view, String url) {
+        act.hider.applyHidden(view, url, false);
+        if (view == act.web && !act.bar.hasFocus()) act.bar.setText(url);
+        Tab tab = act.tabs.tabOf.get(view);
+        if (tab != null) tab.loadingUntil = 0;
+        if (view != act.web) act.life.restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
+        act.library.addHistory(view.getTitle(), url);
+        act.strip.refreshStripFor(view);
+        String host = Uri.parse(url).getHost();
+        // Google's own search overlays look like full-screen layers; leave its pages alone
+        if (!isGoogle(host)) view.evaluateJavascript(act.scripts.uncoverAuto, null);
+        if (isYouTube(host)) view.evaluateJavascript(act.scripts.skipYtAds, null);
+    }
+}
