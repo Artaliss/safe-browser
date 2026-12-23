@@ -102,7 +102,7 @@ final class Bars {
         float top = barsOut ? shown * topBar.getHeight() : -(1 - shown) * topBar.getHeight();
         float bottom = barsOut ? -shown * groupBarHeight() : (1 - shown) * groupBarHeight();
         topBar.setTranslationY(top);
-        act.findBar.setTranslationY(top);
+        act.find.findBar.setTranslationY(top);
         act.progress.setTranslationY(top);
         act.pull.setTranslationY(top);
         act.strip.groupBar.setTranslationY(bottom);

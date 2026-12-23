@@ -158,12 +158,12 @@ final class Switcher {
         groupSelected.setOnClickListener(v -> groupSelected());
         act.findViewById(R.id.switchermenu).setOnClickListener(v -> {
             PopupMenu p = new PopupMenu(act, v);
-            if (selecting) MainActivity.add(p.getMenu(), "ยกเลิกการเลือก", () -> setSelecting(false));
-            else MainActivity.add(p.getMenu(), "จัดกลุ่มแท็บ", () -> {
+            if (selecting) Menus.add(p.getMenu(), "ยกเลิกการเลือก", () -> setSelecting(false));
+            else Menus.add(p.getMenu(), "จัดกลุ่มแท็บ", () -> {
                 setSelecting(true);
                 act.toast("แตะเลือกแท็บที่จะรวมกลุ่ม แล้วกด \"จัดกลุ่ม\" ด้านบน");
             });
-            MainActivity.add(p.getMenu(), "ปิดแท็บทั้งหมด", this::confirmCloseAll);
+            Menus.add(p.getMenu(), "ปิดแท็บทั้งหมด", this::confirmCloseAll);
             p.show();
         });
 
@@ -185,13 +185,13 @@ final class Switcher {
         act.findViewById(R.id.groupmenu).setOnClickListener(v -> {
             Group g = openGroup;
             PopupMenu p = new PopupMenu(act, v);
-            MainActivity.add(p.getMenu(), "เปลี่ยนชื่อกลุ่ม", () -> {
+            Menus.add(p.getMenu(), "เปลี่ยนชื่อกลุ่ม", () -> {
                 groupName.requestFocus();
                 ((InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(groupName, 0);
             });
-            MainActivity.add(p.getMenu(), "เปลี่ยนสี", () -> chooseColor(g));
-            MainActivity.add(p.getMenu(), "ยกเลิกการจัดกลุ่ม", () -> act.tabs.ungroup(g));
-            MainActivity.add(p.getMenu(), "ปิดกลุ่ม", () -> {
+            Menus.add(p.getMenu(), "เปลี่ยนสี", () -> chooseColor(g));
+            Menus.add(p.getMenu(), "ยกเลิกการจัดกลุ่ม", () -> act.tabs.ungroup(g));
+            Menus.add(p.getMenu(), "ปิดกลุ่ม", () -> {
                 closeGroupSheet();
                 if (act.tabs.entries.contains(g)) act.tabs.closeEntry(g); // an ungrouped group still lists its old tabs
             });

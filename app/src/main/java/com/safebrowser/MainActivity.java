@@ -1,11 +1,7 @@
 package com.safebrowser;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -18,13 +14,11 @@ import android.os.Looper;
 import android.os.Message;
 import android.view.ContextMenu;
 import android.view.KeyEvent;
-import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.webkit.CookieManager;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.SafeBrowsingResponse;
@@ -33,24 +27,17 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
-import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.ProgressBar;
-import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
-import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -58,22 +45,16 @@ import org.json.JSONException;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.Consumer;
 
 import static com.safebrowser.Hosts.baseDomain;
 import static com.safebrowser.Hosts.isGoogle;
 import static com.safebrowser.Hosts.isYouTube;
 import static com.safebrowser.Hosts.siteOf;
-import static com.safebrowser.Urls.HOME;
 import static com.safebrowser.Urls.isWeb;
 import static com.safebrowser.Urls.toUrl;
 
@@ -85,15 +66,11 @@ public class MainActivity extends Activity {
     FrameLayout frame;
     SwipeRefreshLayout pull;
     EditText bar;
-    private EditText findText;
-    private TextView findCount;
-    View findBar;
     ProgressBar progress;
     SharedPreferences prefs;
-    private History history; // see history()
     // file work for snapshots and history, one job at a time in order, at background priority so it never
     // competes with scrolling; shared by every activity instance
-    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+    static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         r.run();
     }, "io"));
@@ -120,14 +97,13 @@ public class MainActivity extends Activity {
     final Fullscreen full = new Fullscreen(this);
     final Downloads downloads = new Downloads(this);
     final Updater updater = new Updater(this);
+    final FindBar find = new FindBar(this);
+    final Library library = new Library(this);
+    final BlockDialogs blockDialogs = new BlockDialogs(this);
+    final JsDialogs jsDialogs = new JsDialogs(this);
+    final Menus menus = new Menus(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
-    // JavaScript dialogs per tab: how many since its page started, and the site the user silenced
-    private final Map<Tab, Integer> dialogCount = new WeakHashMap<>();
-    private final Map<Tab, String> mutedSite = new WeakHashMap<>();
-    private AlertDialog jsAsk;
-    private static final int DIALOGS_PER_PAGE = 3;
-    private static final int JS_ALERT = 0, JS_CONFIRM = 1, JS_PROMPT = 2, JS_LEAVE = 3;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -150,9 +126,6 @@ public class MainActivity extends Activity {
         full.fullscreen = findViewById(R.id.fullscreen);
         bar = findViewById(R.id.bar);
         progress = findViewById(R.id.progress);
-        findBar = findViewById(R.id.findbar);
-        findText = findViewById(R.id.findtext);
-        findCount = findViewById(R.id.findcount);
         blocker.loadLists();
         scripts = Scripts.load(getResources());
         docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
@@ -175,15 +148,8 @@ public class MainActivity extends Activity {
             return false;
         });
         switcher.setupTabViews();
-        findViewById(R.id.menu).setOnClickListener(this::showMenu);
-        findText.setOnEditorActionListener((v, id, ev) -> {
-            web.findAllAsync(findText.getText().toString());
-            hideKeyboard(findText);
-            return true;
-        });
-        findViewById(R.id.findprev).setOnClickListener(v -> web.findNext(false));
-        findViewById(R.id.findnext).setOnClickListener(v -> web.findNext(true));
-        findViewById(R.id.findclose).setOnClickListener(v -> closeFind());
+        findViewById(R.id.menu).setOnClickListener(menus::showMenu);
+        find.setupFind();
 
         tabs.restoreTabs();
         Set<Long> ids = new HashSet<>();
@@ -229,7 +195,7 @@ public class MainActivity extends Activity {
         super.onPause();
         life.inBackground = true;
         tabs.saveTabs();
-        if (history != null) history.flush();
+        if (library.history != null) library.history.flush();
         switcher.thumbs.flush(); // so the cards still have pictures if Android ends the app in the background
     }
 
@@ -402,7 +368,7 @@ public class MainActivity extends Activity {
                 }
                 if (tab != null) guard.postedJump(view, tab, url);
                 if (guard.landing.remove(view)) view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // see land()
-                if (tab != null) dialogCount.remove(tab); // a new page gets a fresh allowance of alerts
+                if (tab != null) jsDialogs.dialogCount.remove(tab); // a new page gets a fresh allowance of alerts
                 if (view == web && !bar.hasFocus()) bar.setText(url);
                 blocker.clearRequested(view);
             }
@@ -465,22 +431,22 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
-                return jsDialog(view, url, message, null, result, JS_ALERT);
+                return jsDialogs.jsDialog(view, url, message, null, result, JsDialogs.JS_ALERT);
             }
 
             @Override
             public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-                return jsDialog(view, url, message, null, result, JS_CONFIRM);
+                return jsDialogs.jsDialog(view, url, message, null, result, JsDialogs.JS_CONFIRM);
             }
 
             @Override
             public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
-                return jsDialog(view, url, message, value, result, JS_PROMPT);
+                return jsDialogs.jsDialog(view, url, message, value, result, JsDialogs.JS_PROMPT);
             }
 
             @Override
             public boolean onJsBeforeUnload(WebView view, String url, String message, JsResult result) {
-                return jsDialog(view, url, message, null, result, JS_LEAVE);
+                return jsDialogs.jsDialog(view, url, message, null, result, JsDialogs.JS_LEAVE);
             }
 
             @Override
@@ -530,7 +496,7 @@ public class MainActivity extends Activity {
             if (guard.pending.containsKey(w)) guard.discard(w); // a popup that was only a download has nothing left to show
         });
         w.setFindListener((i, count, done) -> {
-            if (done && w == web) findCount.setText(count == 0 ? "0/0" : (i + 1) + "/" + count);
+            if (done && w == web) find.findCount.setText(count == 0 ? "0/0" : (i + 1) + "/" + count);
         });
         registerForContextMenu(w);
         // see finger_start.js; without document-start scripts there is no probe, and only plain links count as a pick
@@ -541,59 +507,6 @@ public class MainActivity extends Activity {
         return w;
     }
 
-    // alert, confirm, prompt and "leave this page?". Only the tab on screen shows them, at most DIALOGS_PER_PAGE per
-    // page load, under a title that names the site, with a box to silence the site. Popups and jump checks out of
-    // sight get none, so they can't put a box over the page the user is looking at.
-    private boolean jsDialog(WebView view, String url, String message, String value, JsResult result, int kind) {
-        Tab tab = tabs.tabOf.get(view);
-        String page = url != null && isWeb(Uri.parse(url)) ? url : view.getUrl();
-        String host = page == null ? null : Uri.parse(page).getHost();
-        String site = siteOf(page);
-        int count = tab == null ? 0 : dialogCount.getOrDefault(tab, 0);
-        if (tab == null || view != web || host == null || site.equals(mutedSite.get(tab)) || count >= DIALOGS_PER_PAGE
-                || (jsAsk != null && jsAsk.isShowing()) || isFinishing() || isDestroyed()) {
-            if (kind == JS_LEAVE) result.confirm(); // so a page can't hold the user in place
-            else result.cancel();
-            return true;
-        }
-        dialogCount.put(tab, count + 1);
-        float d = getResources().getDisplayMetrics().density;
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Math.round(20 * d), Math.round(4 * d), Math.round(20 * d), 0);
-        EditText field = kind == JS_PROMPT ? new EditText(this) : null;
-        if (field != null) {
-            field.setSingleLine(true);
-            field.setText(value);
-            box.addView(field);
-        }
-        CheckBox mute = new CheckBox(this);
-        mute.setText("ไม่ต้องแสดงกล่องจากหน้านี้อีก");
-        box.addView(mute);
-        boolean[] answered = {false};
-        Consumer<Boolean> answer = ok -> {
-            if (answered[0]) return;
-            answered[0] = true;
-            if (mute.isChecked()) mutedSite.put(tab, site);
-            if (!ok && kind == JS_LEAVE) guard.appLoads.remove(view); // staying cancels the load that asked to leave
-            if (!ok) result.cancel();
-            else if (field != null) ((JsPromptResult) result).confirm(field.getText().toString());
-            else result.confirm();
-        };
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setView(box).setOnDismissListener(x -> answer.accept(false));
-        if (kind == JS_LEAVE) {
-            b.setTitle("ออกจาก " + host + " ไหม").setMessage("สิ่งที่กรอกไว้ในหน้านี้อาจหายไป")
-                    .setPositiveButton("ออก", (x, i) -> answer.accept(true))
-                    .setNegativeButton("อยู่ต่อ", (x, i) -> answer.accept(false));
-        } else {
-            String text = message == null ? "" : message.length() > 1000 ? message.substring(0, 1000) + "…" : message;
-            b.setTitle(host + " แจ้งว่า").setMessage(text).setPositiveButton("ตกลง", (x, i) -> answer.accept(true));
-            if (kind != JS_ALERT) b.setNegativeButton("ยกเลิก", (x, i) -> answer.accept(false));
-        }
-        jsAsk = b.show();
-        return true;
-    }
-
     // What a tab does once its page has finished loading.
     void pageDone(WebView view, String url) {
         hider.applyHidden(view, url, false);
@@ -601,7 +514,7 @@ public class MainActivity extends Activity {
         Tab tab = tabs.tabOf.get(view);
         if (tab != null) tab.loadingUntil = 0;
         if (view != web) life.restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
-        addHistory(view.getTitle(), url);
+        library.addHistory(view.getTitle(), url);
         strip.refreshStripFor(view);
         String host = Uri.parse(url).getHost();
         // Google's own search overlays look like full-screen layers; leave its pages alone
@@ -611,478 +524,13 @@ public class MainActivity extends Activity {
 
     @Override
     public void onCreateContextMenu(ContextMenu menu, View v, ContextMenu.ContextMenuInfo info) {
-        WebView.HitTestResult h = ((WebView) v).getHitTestResult();
-        int type = h.getType();
-        String extra = h.getExtra();
-        if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE) linkActions(extra, null);
-        else if (type == WebView.HitTestResult.IMAGE_TYPE) linkActions(null, extra);
-        else if (type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
-            // a picture inside a link (video covers, thumbnails): extra is only the picture, so ask for the link too
-            Message msg = new Handler(Looper.getMainLooper(), m -> {
-                linkActions(m.getData().getString("url"), extra);
-                return true;
-            }).obtainMessage();
-            ((WebView) v).requestFocusNodeHref(msg);
-        } else if (type == WebView.HitTestResult.UNKNOWN_TYPE) {
-            // ads in iframes or plain boxes give no link or image; offer to hide them unless it's ordinary text
-            String x = String.valueOf(fingers.touchX), y = String.valueOf(fingers.touchY);
-            ((WebView) v).evaluateJavascript(scripts.adAt + "(" + x + "," + y + ")",
-                    r -> {
-                        if ("true".equals(r)) picker.startPickerAt(fingers.touchX, fingers.touchY);
-                    });
-        }
-    }
-
-    // Long-press actions; link first because a covered link (video thumbnail) is usually what was meant.
-    private void linkActions(String link, String image) {
-        if (link != null && !isWeb(Uri.parse(link))) link = null;
-        if (image != null && !isWeb(Uri.parse(image))) image = null;
-        if (link == null && image == null) return;
-        List<String> names = new ArrayList<>();
-        List<Runnable> acts = new ArrayList<>();
-        String l = link, img = image;
-        float x = fingers.touchX, y = fingers.touchY;
-        if (l != null) {
-            names.add("เปิดในแท็บใหม่ในกลุ่ม");
-            acts.add(() -> tabs.newTab(l, tabs.ensureGroup(cur), false));
-            names.add("เปิดในแท็บใหม่");
-            acts.add(() -> {
-                Tab from = cur, tab = tabs.newTab(l, tabs.groupOf(from), false);
-                tabs.openedFrom.put(tab, from); // before select, which would otherwise count this as a switch to another tab
-                tabs.select(tab);
-            });
-            names.add("คัดลอกลิงก์");
-            acts.add(() -> copy(l));
-            String host = Uri.parse(l).getHost();
-            if (host != null && !blocker.isUserBlocked(host)) {
-                names.add("บล็อกเว็บนี้ (" + baseDomain(host) + ")");
-                acts.add(() -> {
-                    blocker.blockSite(host);
-                    // hide this site's boxes already on the page; the page holds the link, so it learns nothing new
-                    blocker.tellBlocked(web, baseDomain(host));
-                });
-            }
-        }
-        names.add("ซ่อนโฆษณาตรงนี้");
-        acts.add(() -> picker.startPickerAt(x, y));
-        if (img != null) {
-            names.add("เปิดรูปในแท็บใหม่");
-            acts.add(() -> tabs.newTab(img, tabs.groupOf(cur), true));
-            names.add("ค้นหาที่มาของรูปนี้");
-            acts.add(() -> images.searchImageUrl(img, web.getUrl()));
-            names.add("ค้นหารูปนี้ด้วย Yandex");
-            acts.add(() -> tabs.newTab("https://yandex.com/images/search?rpt=imageview&url=" + Uri.encode(img)));
-            names.add("ดาวน์โหลดรูป");
-            acts.add(() -> downloads.confirmDownload(img, web.getSettings().getUserAgentString(), null, null, web.getUrl()));
-            if (l == null) {
-                names.add("คัดลอกที่อยู่รูป");
-                acts.add(() -> copy(img));
-            }
-        }
-        new AlertDialog.Builder(this)
-                .setTitle(l != null ? l : img)
-                .setItems(names.toArray(new String[0]), (d, i) -> acts.get(i).run())
-                .show();
+        menus.longPress(v);
     }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         full.watchVideoTouch(ev);
         return super.dispatchTouchEvent(ev);
-    }
-
-    // ---- menu ----
-
-    private void showMenu(View anchor) {
-        PopupMenu p = new PopupMenu(this, anchor);
-        Menu m = p.getMenu();
-        String url = web.getUrl();
-        boolean marked = url != null && indexOf(load("bookmarks"), url) >= 0;
-        Tab tab = cur; // what the menu is for; a popup that lands while it is open becomes cur instead
-        Group group = tabs.groupOf(tab);
-        boolean desktop = tab.desktop;
-        // everyday actions on top, the rest folded into three submenus
-        if (web.canGoForward()) add(m, "ไปข้างหน้า", web::goForward);
-        add(m, "แท็บใหม่", () -> tabs.newTab(HOME));
-        add(m, marked ? "★ ลบบุ๊กมาร์ก" : "☆ เพิ่มบุ๊กมาร์ก", this::toggleBookmark);
-        add(m, "บุ๊กมาร์ก", this::showBookmarks);
-        add(m, "ประวัติ", this::showHistory);
-        add(m, "ดาวน์โหลด", () -> startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
-        add(m, "ค้นหาในหน้า", this::openFind);
-        add(m, "แปลหน้านี้", this::chooseTranslate);
-        add(m, "ค้นหาด้วยรูป", images::chooseImageSearch);
-
-        Menu page = m.addSubMenu("หน้านี้ ›");
-        add(page, "แชร์", this::share);
-        add(page, desktop ? "✓ เวอร์ชันเดสก์ท็อป" : "เวอร์ชันเดสก์ท็อป", this::toggleDesktop);
-        if (group == null) add(page, "เพิ่มแท็บลงในกลุ่ม", () -> switcher.chooseGroupFor(tab));
-        else add(page, "เอาแท็บออกจากกลุ่ม", () -> tabs.removeFromGroup(group, tab));
-        add(page, "ปิดแท็บนี้", () -> {
-            if (tabs.allTabs().contains(tab)) tabs.closeTab(tab);
-        });
-        add(page, "หน้าแรก", () -> web.loadUrl(HOME));
-
-        Menu ads = m.addSubMenu("โฆษณา / บล็อก ›");
-        add(ads, "เอาสิ่งที่บังจอออก", () -> web.evaluateJavascript(scripts.uncoverAll,
-                n -> toast("0".equals(n) ? "ไม่เจออะไรบังจอ" : "เอาออกแล้ว " + n + " ชิ้น")));
-        add(ads, "แตะเลือกโฆษณาที่จะซ่อน", picker::startPicker);
-        int hidden = hider.hiddenFor(web.getUrl()).length();
-        if (hidden > 0) add(ads, "โฆษณาที่ซ่อนในเว็บนี้ (" + hidden + ")", hider::showHidden);
-        add(ads, "เว็บที่หน้านี้โหลด (หาตัวโฆษณา)", this::showRequested);
-        add(ads, "เว็บที่บล็อกไว้", this::showBlocked);
-
-        Menu settings = m.addSubMenu("ตั้งค่า ›");
-        add(settings, "โหมดมืด", this::chooseDark);
-        add(settings, "ค้นหาภาพตอนดูวิดีโอ", full::chooseVideoSearch);
-        add(settings, "เช็กอัปเดต (build " + updater.installedVersion() + ")", () -> updater.checkUpdate(true));
-        p.show();
-    }
-
-    // Google Translate language codes; the most used ones first
-    private static final String[] LANGS = ("th en zh-CN zh-TW ja ko vi id ms lo km my fr de es it pt ru ar hi "
-            + "af sq am hy as ay az bm eu be bn bho bs bg ca ceb ny co hr cs da dv doi nl eo et ee tl fi fy gl ka el "
-            + "gn gu ht ha haw iw hmn hu is ig ilo ga jw kn kk rw gom kri ku ckb ky la lv ln lt lg lb mk mai mg ml mt "
-            + "mi mr mni-Mtei lus mn ne no or om ps fa pl pa qu ro sm sa gd nso sr st sn sd si sk sl so su sw sv tg "
-            + "ta tt te ti ts tr tk ak uk ur ug uz cy xh yi yo zu").split(" ");
-
-    // Whole-page translation through Google's translate proxy (pages come back on *.translate.goog)
-    private void chooseTranslate() {
-        String url = web.getUrl();
-        if (url == null || !isWeb(Uri.parse(url))) return;
-        Locale thai = new Locale("th");
-        String[] names = new String[LANGS.length];
-        for (int i = 0; i < LANGS.length; i++) {
-            String n = Locale.forLanguageTag(LANGS[i]).getDisplayName(thai);
-            names[i] = n.isEmpty() || n.equalsIgnoreCase(LANGS[i]) ? LANGS[i] : n + " (" + LANGS[i] + ")";
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("แปลหน้านี้เป็น")
-                .setItems(names, (d, i) -> guard.appLoad(web, "https://translate.google.com/translate?sl=auto&tl="
-                        + LANGS[i] + "&u=" + Uri.encode(url)))
-                .setNegativeButton("ยกเลิก", null)
-                .show();
-    }
-
-    private void chooseDark() {
-        new AlertDialog.Builder(this)
-                .setTitle("โหมดมืด")
-                .setSingleChoiceItems(new String[]{"ตามระบบ", "เปิด", "ปิด"}, prefs.getInt("dark", 0), (d, i) -> {
-                    prefs.edit().putInt("dark", i).apply();
-                    d.dismiss();
-                    recreate(); // onPause saves the open tabs first
-                })
-                .show();
-    }
-
-    static void add(Menu m, String title, Runnable action) {
-        m.add(title).setOnMenuItemClickListener(i -> { action.run(); return true; });
-    }
-
-    private void toggleDesktop() {
-        cur.desktop = !cur.desktop;
-        tabs.applyDesktop(cur);
-        web.reload();
-    }
-
-    private void share() {
-        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, web.getUrl());
-        startActivity(Intent.createChooser(i, "แชร์ลิงก์"));
-    }
-
-    private void openFind() {
-        findBar.setVisibility(View.VISIBLE);
-        findText.requestFocus();
-        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(findText, 0);
-    }
-
-    void closeFind() {
-        if (findBar.getVisibility() != View.VISIBLE) return;
-        findBar.setVisibility(View.GONE);
-        findText.setText("");
-        findCount.setText("");
-        web.clearMatches();
-        hideKeyboard(findText);
-    }
-
-    // Every outside server the current page pulled from, busiest first, so ad servers can be spotted and blocked.
-    private void showRequested() {
-        Map<String, Integer> counting = blocker.requested.get(web);
-        // a copy, since the network thread keeps counting and the sort needs counts that hold still
-        Map<String, Integer> seen = counting == null ? new HashMap<>() : new HashMap<>(counting);
-        String site = siteOf(web.getUrl());
-        List<String> hosts = new ArrayList<>();
-        for (String h : seen.keySet()) if (!baseDomain(h).equals(site)) hosts.add(h);
-        hosts.sort((a, b) -> seen.get(b) - seen.get(a));
-        String[] rows = new String[hosts.size()];
-        for (int i = 0; i < rows.length; i++) {
-            String h = hosts.get(i);
-            String tag = blocker.isUserBlocked(h) ? "🚫 " : blocker.lists.isAd(h) ? "🛡 " : "";
-            rows[i] = tag + h + "  (" + seen.get(h) + ")";
-        }
-        AlertDialog.Builder d = new AlertDialog.Builder(this)
-                .setTitle("เว็บที่หน้านี้โหลด")
-                .setNegativeButton("ปิด", null);
-        if (rows.length == 0) d.setMessage("หน้านี้ไม่ได้โหลดอะไรจากเว็บอื่น");
-        else d.setItems(rows, (dlg, i) -> {
-            String h = hosts.get(i);
-            if (blocker.isUserBlocked(h)) {
-                new AlertDialog.Builder(this).setTitle(h)
-                        .setMessage("บล็อกอยู่ เลิกบล็อกได้ที่เมนู \"เว็บที่บล็อกไว้\"")
-                        .setPositiveButton("ตกลง", null).show();
-                return;
-            }
-            if (blocker.lists.isAd(h)) {
-                toast("ลิสต์ในแอปบล็อกตัวนี้อยู่แล้ว");
-                return;
-            }
-            String base = baseDomain(h);
-            new AlertDialog.Builder(this)
-                    .setTitle("บล็อก " + h + "?")
-                    .setMessage("บล็อกแล้วจะโหลดหน้านี้ใหม่ ถ้าหน้าเว็บพัง ให้เลิกบล็อกที่เมนู \"เว็บที่บล็อกไว้\"")
-                    .setPositiveButton("บล็อกตัวนี้", (x, y) -> {
-                        blocker.blockHost(h);
-                        web.reload();
-                    })
-                    .setNeutralButton(h.equals(base) ? null : "บล็อกทั้ง " + base, h.equals(base) ? null : (x, y) -> {
-                        blocker.blockHost(base);
-                        web.reload();
-                    })
-                    .setNegativeButton("ยกเลิก", null)
-                    .show();
-        });
-        d.show();
-    }
-
-    private void showBlocked() {
-        String[] sites = blocker.lists.mine.toArray(new String[0]);
-        java.util.Arrays.sort(sites);
-        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle("เว็บที่บล็อกไว้").setNegativeButton("ปิด", null);
-        if (sites.length == 0) d.setMessage("ยังไม่ได้บล็อกเว็บไหน\n\nกดค้างที่ลิงก์แล้วเลือก \"บล็อกเว็บนี้\" หรือกด \"เพิ่มเอง\"");
-        else d.setItems(sites, (dlg, i) -> new AlertDialog.Builder(this)
-                .setTitle("เลิกบล็อก " + sites[i] + "?")
-                .setPositiveButton("เลิกบล็อก", (x, y) -> {
-                    blocker.lists.mine.remove(sites[i]);
-                    blocker.saveBlocked();
-                })
-                .setNegativeButton("ยกเลิก", null)
-                .show());
-        d.setNeutralButton("เพิ่มเอง", (dlg, i) -> {
-            EditText in = new EditText(this);
-            in.setHint("เช่น badsite.com");
-            in.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
-            new AlertDialog.Builder(this)
-                    .setTitle("บล็อกเว็บ")
-                    .setView(in)
-                    .setPositiveButton("บล็อก", (x, y) -> {
-                        String t = in.getText().toString().trim();
-                        // a name in Thai or another script is stored as punycode (xn--...), the form pages load it by
-                        String h = PublicSuffix.normalize(Uri.parse(t.contains("://") ? t : "https://" + t).getHost());
-                        if (h == null || !h.contains(".") || !h.matches("[a-z0-9._-]+")) toast("ชื่อเว็บไม่ถูกต้อง");
-                        else blocker.blockSite(h);
-                    })
-                    .setNegativeButton("ยกเลิก", null)
-                    .show();
-        });
-        d.show();
-    }
-
-    // ---- bookmarks & history (stored as JSON arrays of [title, url]) ----
-
-    private void toggleBookmark() {
-        String url = web.getUrl();
-        if (url == null) return;
-        JSONArray b = load("bookmarks");
-        int i = indexOf(b, url);
-        if (i >= 0) b.remove(i);
-        else b.put(new JSONArray().put(String.valueOf(web.getTitle())).put(url));
-        save("bookmarks", b);
-        toast(i >= 0 ? "ลบบุ๊กมาร์กแล้ว" : "เพิ่มบุ๊กมาร์กแล้ว");
-    }
-
-    private void showBookmarks() {
-        showList("บุ๊กมาร์ก", load("bookmarks"), false, null, null);
-    }
-
-    private History history() {
-        if (history == null) history = new History(new File(getFilesDir(), "history.json"), IO, ui, prefs, "history");
-        return history;
-    }
-
-    // Newest first, split into day sections, one card per visit. Tap opens, long-press removes. A RecyclerView
-    // makes cards only for the rows on screen, not all 300 visits at once.
-    private void showHistory() {
-        History h = history();
-        float d = getResources().getDisplayMetrics().density;
-        int pad = Math.round(12 * d);
-        java.text.DateFormat dayFmt = new java.text.SimpleDateFormat("EEEE d MMM yyyy", new Locale("th", "TH"));
-        java.text.DateFormat timeFmt = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault());
-        List<Object> rows = new ArrayList<>(); // a String is a day heading, a Visit a card
-        Runnable fill = () -> {
-            rows.clear();
-            String lastDay = null;
-            List<History.Visit> all = h.all();
-            for (int i = all.size() - 1; i >= 0; i--) {
-                History.Visit v = all.get(i);
-                String day = v.time == 0 ? "ก่อนหน้านี้" : dayLabel(v.time, dayFmt);
-                if (!day.equals(lastDay)) rows.add(lastDay = day);
-                rows.add(v);
-            }
-        };
-        fill.run();
-        AlertDialog[] dlg = new AlertDialog[1];
-        RecyclerView list = new RecyclerView(this);
-        list.setLayoutManager(new LinearLayoutManager(this));
-        list.setPadding(pad, 0, pad, pad);
-        list.setClipToPadding(false);
-        list.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            @Override
-            public int getItemCount() {
-                return rows.size();
-            }
-
-            @Override
-            public int getItemViewType(int i) {
-                return rows.get(i) instanceof String ? 0 : 1;
-            }
-
-            @Override
-            public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
-                RecyclerView.ViewHolder[] holder = new RecyclerView.ViewHolder[1];
-                if (type == 0) {
-                    TextView head = new TextView(MainActivity.this);
-                    head.setTypeface(null, android.graphics.Typeface.BOLD);
-                    head.setPadding(Math.round(4 * d), pad, 0, Math.round(6 * d));
-                    head.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    return new RecyclerView.ViewHolder(head) {
-                    };
-                }
-                LinearLayout card = new LinearLayout(MainActivity.this);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setPadding(pad, Math.round(10 * d), pad, Math.round(10 * d));
-                GradientDrawable bg = new GradientDrawable();
-                bg.setColor(0x22888888);
-                bg.setCornerRadius(12 * d);
-                card.setBackground(bg);
-                TextView name = new TextView(MainActivity.this);
-                name.setSingleLine(true);
-                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                name.setTextSize(15);
-                TextView sub = new TextView(MainActivity.this);
-                sub.setSingleLine(true);
-                sub.setTextSize(12);
-                sub.setAlpha(0.6f);
-                card.addView(name);
-                card.addView(sub);
-                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.bottomMargin = Math.round(6 * d);
-                card.setLayoutParams(lp);
-                card.setOnClickListener(x -> {
-                    History.Visit v = visitAt(holder[0]);
-                    if (v == null) return;
-                    dlg[0].dismiss();
-                    guard.appLoad(web, v.url);
-                });
-                card.setOnLongClickListener(x -> {
-                    History.Visit v = visitAt(holder[0]);
-                    if (v == null) return true;
-                    h.remove(v);
-                    fill.run();
-                    notifyDataSetChanged(); // a day heading may go with the card
-                    if (rows.isEmpty()) dlg[0].dismiss();
-                    toast("ลบออกจากประวัติแล้ว");
-                    return true;
-                });
-                return holder[0] = new RecyclerView.ViewHolder(card) {
-                };
-            }
-
-            private History.Visit visitAt(RecyclerView.ViewHolder vh) {
-                int pos = vh.getBindingAdapterPosition();
-                return pos >= 0 && pos < rows.size() && rows.get(pos) instanceof History.Visit ? (History.Visit) rows.get(pos) : null;
-            }
-
-            @Override
-            public void onBindViewHolder(RecyclerView.ViewHolder vh, int i) {
-                Object row = rows.get(i);
-                if (row instanceof String) {
-                    ((TextView) vh.itemView).setText((String) row);
-                    return;
-                }
-                History.Visit v = (History.Visit) row;
-                LinearLayout card = (LinearLayout) vh.itemView;
-                ((TextView) card.getChildAt(0)).setText(v.title.isEmpty() ? v.url : v.title);
-                String host = Uri.parse(v.url).getHost();
-                ((TextView) card.getChildAt(1)).setText((v.time == 0 ? "" : timeFmt.format(new java.util.Date(v.time)) + "  ·  ") + (host == null ? v.url : host));
-            }
-        });
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("ประวัติ").setNegativeButton("ปิด", null)
-                .setNeutralButton("ล้างข้อมูลทั้งหมด", (x, y) -> confirmClearData());
-        if (rows.isEmpty()) b.setMessage("ยังไม่มีรายการ");
-        else b.setView(list);
-        dlg[0] = b.show();
-    }
-
-    private void confirmClearData() {
-        new AlertDialog.Builder(this)
-                .setTitle("ล้างข้อมูลทั้งหมด?")
-                .setMessage("ประวัติ คุกกี้ แคช และข้อมูลที่เว็บเก็บไว้ในเครื่องจะหายหมด ทุกเว็บที่ล็อกอินไว้จะออกจากระบบ "
-                        + "แท็บที่เปิดอยู่จะกดย้อนกลับไปหน้าก่อนๆ ไม่ได้ และรูปตัวอย่างของแท็บจะหายไปด้วย")
-                .setPositiveButton("ล้างเลย", (d, w) -> clearData())
-                .setNegativeButton("ยกเลิก", null)
-                .show();
-    }
-
-    private void clearData() {
-        history().clear();
-        prefs.edit().remove("history").apply();
-        CookieManager.getInstance().removeAllCookies(null);
-        WebStorage.getInstance().deleteAllData();
-        web.clearCache(true);
-        // a sleeping tab's back history and every switcher snapshot hold pages seen too
-        for (Tab t : tabs.allTabs()) {
-            t.state = null;
-            if (t.view != null) t.view.clearHistory();
-        }
-        switcher.thumbs.clear();
-        toast("ล้างประวัติ คุกกี้ และแคชแล้ว");
-    }
-
-    private static String dayLabel(long t, java.text.DateFormat fmt) {
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        c.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        c.set(java.util.Calendar.MINUTE, 0);
-        c.set(java.util.Calendar.SECOND, 0);
-        c.set(java.util.Calendar.MILLISECOND, 0);
-        long today = c.getTimeInMillis();
-        if (t >= today) return "วันนี้";
-        if (t >= today - 86_400_000L) return "เมื่อวาน";
-        return fmt.format(new java.util.Date(t));
-    }
-
-    private void showList(String title, JSONArray items, boolean newestFirst, String extra, Runnable extraAction) {
-        int n = items.length();
-        String[] names = new String[n];
-        String[] urls = new String[n];
-        for (int i = 0; i < n; i++) {
-            JSONArray e = items.optJSONArray(newestFirst ? n - 1 - i : i);
-            urls[i] = e.optString(1);
-            names[i] = e.optString(0).isEmpty() ? urls[i] : e.optString(0);
-        }
-        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle(title).setNegativeButton("ปิด", null);
-        if (n == 0) d.setMessage("ยังไม่มีรายการ");
-        else d.setItems(names, (dlg, i) -> guard.appLoad(web, urls[i]));
-        if (extra != null) d.setNeutralButton(extra, (dlg, i) -> extraAction.run());
-        d.show();
-    }
-
-    private void addHistory(String title, String url) {
-        if (url == null || !isWeb(Uri.parse(url))) return;
-        history().add(String.valueOf(title), url);
-    }
-
-    private static int indexOf(JSONArray list, String url) {
-        for (int i = 0; i < list.length(); i++) if (url.equals(list.optJSONArray(i).optString(1))) return i;
-        return -1;
     }
 
     JSONArray load(String key) {
@@ -1115,15 +563,10 @@ public class MainActivity extends Activity {
         else if (switcher.groupOverlay.getVisibility() == View.VISIBLE) switcher.closeGroupSheet();
         else if (switcher.selecting) switcher.setSelecting(false);
         else if (switcher.panel.getVisibility() == View.VISIBLE) switcher.hideSwitcher();
-        else if (findBar.getVisibility() == View.VISIBLE) closeFind();
+        else if (find.findBar.getVisibility() == View.VISIBLE) find.closeFind();
         else if (web.canGoBack()) web.goBack();
         else if (tabs.allTabs().contains(tabs.openedFrom.get(cur))) tabs.closeToOpener(cur); // a tab a link just opened: close it, back to that link's page
         else moveTaskToBack(true); // a kept tab: leave the app, tabs stay open
-    }
-
-    private void copy(String text) {
-        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("link", text));
-        toast("คัดลอกแล้ว");
     }
 
     void hideKeyboard(View v) {

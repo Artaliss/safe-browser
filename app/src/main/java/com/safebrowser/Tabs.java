@@ -170,7 +170,7 @@ final class Tabs {
         act.bar.setText(urlOf(t));
         act.progress.setVisibility(View.GONE);
         act.pull.setRefreshing(false);
-        act.closeFind();
+        act.find.closeFind();
         act.switcher.updateTabUi();
     }
 
