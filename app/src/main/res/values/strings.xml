@@ -222,4 +222,19 @@
     <string name="update_other_app">เป็นแอปอื่น (%1$s)</string>
     <string name="update_not_apk">เปิดเป็นแอปไม่ได้</string>
     <string name="update_bad_file">ไฟล์อัปเดตไม่ถูกต้อง เลยลบทิ้งแล้ว: %1$s</string>
+
+    <!-- Ad lists: what they blocked on a page, the per-site switch, and updating them -->
+    <string name="lists_page_count">บล็อกในหน้านี้ไปแล้ว %1$s ครั้ง</string>
+    <string name="lists_site_off">ปิดการบล็อกในเว็บนี้</string>
+    <string name="lists_site_on">เปิดการบล็อกในเว็บนี้อีกครั้ง</string>
+    <string name="lists_site_off_done">ปิดการบล็อกใน %1$s แล้ว</string>
+    <string name="lists_site_on_done">เปิดการบล็อกใน %1$s อีกครั้งแล้ว</string>
+    <string name="lists_update">อัปเดตลิสต์บล็อกตอนนี้ (ล่าสุด %1$s)</string>
+    <string name="lists_never">ยังไม่เคย</string>
+    <string name="lists_updating">กำลังอัปเดตลิสต์บล็อก</string>
+    <string name="lists_busy">กำลังอัปเดตลิสต์บล็อกอยู่แล้ว</string>
+    <string name="lists_updated">อัปเดตลิสต์บล็อกแล้ว ตอนนี้บล็อก %1$s โดเมน</string>
+    <string name="lists_current">ลิสต์บล็อกเป็นรุ่นล่าสุดอยู่แล้ว</string>
+    <string name="lists_failed">โหลดบางลิสต์ไม่ได้ (%1$s) ลิสต์นั้นใช้ของเดิมไปก่อน</string>
+    <string name="lists_blocked_page">ไม่ได้เปิดหน้านี้ เพราะ %1$s อยู่ในลิสต์บล็อกโฆษณา ถ้าเว็บนี้ไม่ใช่โฆษณา เปิดได้ที่เมนู ⋮ › โฆษณา / บล็อก › ปิดการบล็อกในเว็บนี้</string>
 </resources>

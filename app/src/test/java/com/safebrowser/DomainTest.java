@@ -208,6 +208,27 @@ public class DomainTest {
         assertFalse(b.blocks(null));
     }
 
+    // with the ad lists in place: third-party rules, and the switch that turns the lists off on one site
+    @Test public void blockListWithFilters() throws IOException {
+        BlockList b = new BlockList();
+        java.io.File dir = java.nio.file.Files.createTempDirectory("filters").toFile();
+        FilterStore f = new FilterStore(dir, Hosts.psl);
+        f.loadBuiltin(new java.io.ByteArrayInputStream(
+                "doubleclick.net\n||movie2free.com^$third-party\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        b.filters = f;
+        b.mine.add("badsite.com");
+        assertTrue(b.isAd("stats.g.doubleclick.net"));
+        assertTrue(b.blocks("doubleclick.net", "sanook.com"));
+        assertTrue(b.isAd("movie2free.com", "sanook.com"));
+        assertFalse(b.isAd("cdn.movie2free.com", "movie2free.com"));
+        b.off.add("sanook.com");
+        assertFalse(b.isAd("doubleclick.net", "sanook.com"));
+        assertTrue(b.blocks("badsite.com", "sanook.com")); // the user's own list stays on
+        assertTrue(b.isAd("doubleclick.net", "kapook.com"));
+        assertTrue(b.isAd("doubleclick.net")); // no page, no switch
+        dir.delete();
+    }
+
     // block lists saved before the Public Suffix List came in
     @Test public void migrateBlockList() {
         JSONArray old = new JSONArray().put("www.abc.to").put("ABC.to.").put(" Evil.com ").put("www.co.th").put("")

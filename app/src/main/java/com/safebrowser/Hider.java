@@ -36,6 +36,11 @@ final class Hider {
         return hiddenCache;
     }
 
+    // drops the parsed copy, for when the pref was rewritten elsewhere (Blocker.migrateHosts)
+    void reloadRules() {
+        hiddenCache = null;
+    }
+
     JSONArray hiddenFor(String url) {
         JSONArray a = hiddenRules().optJSONArray(siteOf(url));
         return a == null ? new JSONArray() : a;
@@ -69,9 +74,10 @@ final class Hider {
 
     // One <style> per page, rewritten when its rules change, so removed rules disappear too. always is false for
     // the second call on the same document (pageDone after onPageCommitVisible), which is skipped when nothing changed.
+    // The ad lists' rules for the site go in the same style; where the user turned the lists off, so do the common ones.
     void applyHidden(WebView view, String url, boolean always) {
         if (url == null || !isWeb(Uri.parse(url))) return;
-        String css = HideRules.css(hiddenFor(url));
+        String css = HideRules.css(hiddenFor(url), !act.blocker.listsOff(url)) + act.blocker.listCss(url);
         String done = url + "\n" + css;
         if (!always && done.equals(appliedCss.get(view))) return;
         appliedCss.put(view, done);

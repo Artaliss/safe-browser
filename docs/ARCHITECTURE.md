@@ -45,8 +45,15 @@ Blocking and hiding
 
 - `Blocker`: request blocking (`intercept` runs on the network thread), the user's block list, the
   per-page request counts and the service-worker client. `BlockList`, `Hosts` and `PublicSuffix` do the
-  host matching.
-- `Hider`: the ads the user hid, as CSS per site. `HideRules` holds the rule logic.
+  host matching. It also has the switch that turns the ad lists off on one site and the "update the lists
+  now" action.
+- `FilterStore`: the ad lists (AdGuard DNS, EasyList Thailand, Peter Lowe's list and the built-in
+  `adhosts.txt`). It downloads them at most once a week and keeps the compiled set in
+  `files/filters/combined.bin`. `FilterParser` reads the list formats, `HostMatcher` matches hosts against
+  sorted 64-bit hashes, `CosmeticRules` holds the lists' element-hiding rules and `FilterSet` writes and
+  reads the compiled file.
+- `Hider`: the ads the user hid, as CSS per site, sent in one style with the lists' rules for the site.
+  `HideRules` holds the rule logic.
 - `Picker`: the tap-to-hide element picker.
 
 Screens and dialogs
@@ -74,7 +81,8 @@ Updates
 ## Threads
 
 Everything runs on the main thread except `Blocker.intercept` and the service-worker client, which run on
-the network thread. They touch only collections made for that: `blocker.requested` (concurrent maps),
+the network thread, and the ad-list update, which `FilterStore` runs on a thread of its own and which swaps
+in the new rules in one step. They touch only collections made for that: `blocker.requested` (concurrent maps),
 `guard.posted` and `guard.appLoads` (synchronized weak maps), the user's list (a concurrent set) and
 `tellSoon`. Anything they need to do on screen goes through `act.ui`. File work for history and
 snapshots runs on `MainActivity.IO`, one job at a time.
@@ -93,7 +101,8 @@ strings to its own section. That keeps changes made in parallel on separate line
 
 ## Tests
 
-`app/src/test` runs on the JVM with no Android: host matching and the Public Suffix List, `Urls`,
+`app/src/test` runs on the JVM with no Android: host matching and the Public Suffix List, the ad lists'
+parser, matcher, compiled file and updater (against a fake server), `Urls`,
 `RedirectRules`, `SavedTabs`, `History`, `HideRules`, `VideoShape` and the scripts' comment stripping.
 `unitTests.returnDefaultValues` is off, so a test that reaches an Android stub fails instead of getting
 zeros back. Logic that should be tested belongs in one of these plain classes, not in a part that

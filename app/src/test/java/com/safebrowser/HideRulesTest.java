@@ -37,6 +37,12 @@ public class HideRulesTest {
         assertFalse(css.contains("x{}y"));
     }
 
+    // where the user turned the ad lists off, only the site's own rules are left
+    @Test public void cssWithoutCommonRules() {
+        assertEquals("#ad{display:none!important}", HideRules.css(new JSONArray().put("#ad"), false));
+        assertEquals(HideRules.css(new JSONArray().put("#ad")), HideRules.css(new JSONArray().put("#ad"), true));
+    }
+
     @Test public void oldRulesAreKeyedBySite() throws JSONException {
         JSONObject old = new JSONObject()
                 .put("www.abc.to", new JSONArray().put("#a").put("#b"))
