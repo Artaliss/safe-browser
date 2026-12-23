@@ -65,8 +65,7 @@ final class Fullscreen {
             fullscreen.addView(fullscreenSearchButton(), new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
         fullscreen.setVisibility(View.VISIBLE);
-        act.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        act.systemBars.hide();
     }
 
     private Button fullscreenSearchButton() {
@@ -88,7 +87,7 @@ final class Fullscreen {
         if (customView == null) return;
         fullscreen.removeAllViews(); // the video and our search button
         fullscreen.setVisibility(View.GONE);
-        act.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        act.systemBars.show();
         customCallback.onCustomViewHidden();
         customView = null;
     }

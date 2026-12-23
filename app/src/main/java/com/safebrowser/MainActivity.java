@@ -95,6 +95,7 @@ public class MainActivity extends Activity {
     final JsDialogs jsDialogs = new JsDialogs(this);
     final Menus menus = new Menus(this);
     final WebViews webs = new WebViews(this);
+    final SystemBars systemBars = new SystemBars(this);
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -105,6 +106,7 @@ public class MainActivity extends Activity {
         setTheme(dark ? R.style.Dark : R.style.Light);
         super.onCreate(saved);
         setContentView(R.layout.main);
+        systemBars.setup();
         // Android 13 and later send back here; older versions call onBackPressed. The callback stays on even when
         // back leaves the app: Android's own back would close the browser if a link from another app opened it.
         if (Build.VERSION.SDK_INT >= 33)
