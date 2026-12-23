@@ -4,12 +4,12 @@
     <issue
         id="ApplySharedPref"
         message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
-        errorLine1="            tabPrefs.edit().putString(&quot;tabs&quot;, prefs.getString(&quot;tabs&quot;, &quot;[]&quot;)).putInt(&quot;tab&quot;, prefs.getInt(&quot;tab&quot;, 0)).commit();"
-        errorLine2="                                                                                                                   ~~~~~~~~">
+        errorLine1="            tabs.tabPrefs.edit().putString(&quot;tabs&quot;, prefs.getString(&quot;tabs&quot;, &quot;[]&quot;)).putInt(&quot;tab&quot;, prefs.getInt(&quot;tab&quot;, 0)).commit();"
+        errorLine2="                                                                                                                        ~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="432"
-            column="116"/>
+            line="270"
+            column="121"/>
     </issue>
 
     <issue
@@ -19,7 +19,7 @@
         errorLine2="                                                                  ~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1557"
+            line="864"
             column="67"/>
     </issue>
 
@@ -30,7 +30,7 @@
         errorLine2="                                                  ~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2212"
+            line="1509"
             column="51"/>
     </issue>
 
@@ -41,7 +41,7 @@
         errorLine2="                                                        ~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3735"
+            line="2857"
             column="57"/>
     </issue>
 
@@ -52,8 +52,19 @@
         errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2109"
+            line="1409"
             column="23"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;"
+        errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/Fingers.java"
+            line="81"
+            column="63"/>
     </issue>
 
     <issue
@@ -63,7 +74,7 @@
         errorLine2="                                                                    ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="426"
+            line="264"
             column="69"/>
     </issue>
 
@@ -74,7 +85,7 @@
         errorLine2="                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2109"
+            line="1409"
             column="37"/>
     </issue>
 
@@ -85,30 +96,19 @@
         errorLine2="                                                             ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2339"
+            line="1636"
             column="62"/>
     </issue>
 
     <issue
         id="RestrictedApi"
         message="WebViewCompat.addDocumentStartJavaScript can only be called from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
-        errorLine1="            WebViewCompat.addDocumentStartJavaScript(w, FINGER_START, Collections.singleton(&quot;*&quot;));"
+        errorLine1="            WebViewCompat.addDocumentStartJavaScript(w, scripts.fingerStart, Collections.singleton(&quot;*&quot;));"
         errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2340"
+            line="1637"
             column="27"/>
-    </issue>
-
-    <issue
-        id="RestrictedApi"
-        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
-        errorLine1="        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;"
-        errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2631"
-            column="63"/>
     </issue>
 
     <issue
@@ -118,7 +118,7 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2111"
+            line="1411"
             column="9"/>
     </issue>
 
@@ -129,7 +129,7 @@
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3872"
+            line="2994"
             column="21"/>
     </issue>
 
@@ -217,29 +217,29 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3197"
+            line="2387"
             column="18"/>
     </issue>
 
     <issue
         id="ClickableViewAccessibility"
         message="Custom view ``WebView`` has `setOnTouchListener` called on it but does not override `performClick`"
-        errorLine1="        w.setOnTouchListener((v, e) -> {"
-        errorLine2="        ^">
+        errorLine1="        w.setOnTouchListener((v, e) -> fingers.onTouch(w, e));"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2341"
+            line="1638"
             column="9"/>
     </issue>
 
     <issue
         id="ClickableViewAccessibility"
         message="`onTouch` lambda should call `View#performClick` when a click is detected"
-        errorLine1="        w.setOnTouchListener((v, e) -> {"
-        errorLine2="                             ^">
+        errorLine1="        w.setOnTouchListener((v, e) -> fingers.onTouch(w, e));"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2341"
+            line="1638"
             column="30"/>
     </issue>
 
@@ -250,7 +250,7 @@
         errorLine2="                       ~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3246"
+            line="2436"
             column="24"/>
     </issue>
 
@@ -316,7 +316,7 @@
         errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1843"
+            line="1143"
             column="30"/>
     </issue>
 
@@ -327,7 +327,7 @@
         errorLine2="                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="3897"
+            line="3019"
             column="57"/>
     </issue>
 

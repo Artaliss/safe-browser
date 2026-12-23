@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         r.run();
     }, "io"));
-    private boolean docStart; // WebView can add scripts at document start
+    boolean docStart; // WebView can add scripts at document start
     Scripts scripts; // what the app puts into pages, from res/raw
     private String startScript, cleanScript; // see onCreate
     private boolean dark;
@@ -168,9 +168,6 @@ public class MainActivity extends Activity {
 
     private ValueCallback<Uri[]> fileCallback;
     private View customView, cropLayer, pickerBar;
-    private float touchX, touchY; // last finger-down point on the page, in CSS pixels, for long-press hiding
-    private boolean pullOk; // this touch started at the top of the page and of any scrolling box under the finger
-    private int touchSeq;
     private AlertDialog redirectAsk;
 
     // a redirect question is on screen; pages that keep firing jumps get one question
@@ -182,12 +179,13 @@ public class MainActivity extends Activity {
     // this activity; the work starts in onCreate.
     final Tabs tabs = new Tabs(this);
     final TabLife life = new TabLife(this);
+    final Fingers fingers = new Fingers(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
     // WebViews that follow a link's hops out of sight before anything is shown (see openPopup and checkJump)
-    private final Map<WebView, Pending> pending = new HashMap<>();
+    final Map<WebView, Pending> pending = new HashMap<>();
     // popup tabs the user has not touched yet; one that jumps to a blocked site gets closed
-    private final Set<Tab> untouched = Collections.newSetFromMap(new WeakHashMap<>());
+    final Set<Tab> untouched = Collections.newSetFromMap(new WeakHashMap<>());
     private final Map<Tab, String> tapped = new WeakHashMap<>(); // site of the link last tapped in each tab
     private WebChromeClient.CustomViewCallback customCallback;
 
@@ -210,9 +208,6 @@ public class MainActivity extends Activity {
     // approved) are the user's pick, so their server redirects need no question. Trust ends when a page commits, when
     // the load is blocked or turns out to be a download, or when the page sends a form (the network thread sees that).
     final Set<WebView> appLoads = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    // what was under the finger in each tab's last touch (see noteFingerTarget)
-    private final Map<Tab, Finger> fingers = new WeakHashMap<>();
-    private static final long FINGER_MS = 3000; // how long after the finger lifts a tap still explains a navigation
     // the last main-frame POST each WebView sent, written from the network thread (see postedJump)
     private final Map<WebView, String> posted = Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<WebView, Nav> committed = new WeakHashMap<>(); // the page each tab's WebView last showed
@@ -224,18 +219,6 @@ public class MainActivity extends Activity {
     private AlertDialog jsAsk;
     private static final int DIALOGS_PER_PAGE = 3;
     private static final int JS_ALERT = 0, JS_CONFIRM = 1, JS_PROMPT = 2, JS_LEAVE = 3;
-
-    private static final class Finger {
-        final Set<String> sites = new HashSet<>(); // a link's site, or the site its form button sends to
-        final float x, y; // where it went down, in view pixels
-        long upAt; // SystemClock.uptimeMillis() when it lifted; 0 while it is down
-        boolean moved; // a drag, a second finger or a cancelled touch: no tap
-
-        Finger(float x, float y) {
-            this.x = x;
-            this.y = y;
-        }
-    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -250,7 +233,7 @@ public class MainActivity extends Activity {
         pull = findViewById(R.id.pull);
         // pull only when the finger went down with the page already at the very top (pullOk is set per touch)
         // a tab left blank after its renderer kept dying has no page to ask, so it can always be pulled
-        pull.setOnChildScrollUpCallback((p, child) -> web == null || (!cur.blank && (web.getScrollY() > 0 || !pullOk)));
+        pull.setOnChildScrollUpCallback((p, child) -> web == null || (!cur.blank && (web.getScrollY() > 0 || !fingers.pullOk)));
         pull.setOnRefreshListener(() -> {
             if (cur.blank) life.fill(cur); // the user asked to try again
             else web.reload();
@@ -1466,7 +1449,7 @@ public class MainActivity extends Activity {
                 // a redirect, or a script jumping without a tap, to another site: follow it out of sight, then block or ask
                 String from = siteOf(view.getUrl()), site = siteOf(to.toString());
                 if (!req.isRedirect()) appLoads.remove(view); // a new navigation ends the trust an app load gave its redirects
-                boolean picked = RedirectRules.picked(req.hasGesture(), req.isRedirect(), fingerSites(tab), site);
+                boolean picked = RedirectRules.picked(req.hasGesture(), req.isRedirect(), fingers.fingerSites(tab), site);
                 if (picked) tapped.put(tab, site);
                 if (RedirectRules.needsCheck(from, site, req.isRedirect(), picked, tapped.get(tab), appLoads.contains(view))) {
                     checkJump(view, to.toString(), req.hasGesture());
@@ -1652,26 +1635,7 @@ public class MainActivity extends Activity {
         // see finger_start.js; without document-start scripts there is no probe, and only plain links count as a pick
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
             WebViewCompat.addDocumentStartJavaScript(w, scripts.fingerStart, Collections.singleton("*"));
-        w.setOnTouchListener((v, e) -> {
-            if (pending.containsKey(w)) return true; // out of sight: touches that fall through to it go nowhere
-            if (e.getActionMasked() == MotionEvent.ACTION_UP) noteFingerLink(w);
-            else if (e.getActionMasked() != MotionEvent.ACTION_DOWN) fingerMoved(w, e);
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                Tab tab = tabs.tabOf.get(w);
-                if (tab != null) untouched.remove(tab);
-                // getScale() is view pixels per CSS pixel (density times zoom)
-                touchX = e.getX() / w.getScale();
-                touchY = e.getY() / w.getScale();
-                noteFingerTarget(w, tab, e);
-                pullOk = false;
-                int seq = ++touchSeq;
-                // sites that scroll inside a div keep getScrollY() at 0, so ask the page (top_check.js); until it answers, no pull
-                String ask = docStart ? "window.__sbTop?__sbTop(" + touchX + "," + touchY + "):!(document.scrollingElement||{}).scrollTop"
-                        : scripts.topAt + "(" + touchX + "," + touchY + ")";
-                if (w.getScrollY() == 0) w.evaluateJavascript(ask, r -> { if (seq == touchSeq) pullOk = "true".equals(r); });
-            }
-            return false;
-        });
+        w.setOnTouchListener((v, e) -> fingers.onTouch(w, e));
         w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> onPageScroll(w, y, oldY));
         return w;
     }
@@ -1710,7 +1674,7 @@ public class MainActivity extends Activity {
         Pending p = pending.get(v);
         String site = tapped.get(tab);
         if (site != null && !site.isEmpty()) p.sites.add(site);
-        Set<String> finger = gesture ? fingerSites(tab) : null;
+        Set<String> finger = gesture ? fingers.fingerSites(tab) : null;
         if (finger != null) p.sites.addAll(finger);
         v.loadUrl(url);
     }
@@ -1722,7 +1686,7 @@ public class MainActivity extends Activity {
         p.opener = tabs.tabOf.get(from);
         p.popup = popup;
         p.from = from;
-        p.finger = popup ? fingerSites(p.opener) : null;
+        p.finger = popup ? fingers.fingerSites(p.opener) : null;
         p.openerUrl = from.getUrl();
         p.openerIndex = from.copyBackForwardList().getCurrentIndex();
         String site = siteOf(from.getUrl());
@@ -1912,61 +1876,6 @@ public class MainActivity extends Activity {
         v.loadUrl(url);
     }
 
-    // Finger down: ask the page what is under it now, so the answer is in before the page reacts to the tap.
-    private void noteFingerTarget(WebView w, Tab tab, MotionEvent e) {
-        if (tab == null) return;
-        Finger f = new Finger(e.getX(), e.getY());
-        fingers.put(tab, f);
-        // without the probe, window.__sbFinger would be whatever the page put there
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
-        w.evaluateJavascript("window.__sbFinger?window.__sbFinger(" + touchX + "," + touchY + "):''", r -> {
-            try {
-                for (String url : new JSONArray("[" + r + "]").getString(0).split("\n")) addSite(f.sites, url);
-            } catch (JSONException ignored) {
-            }
-        });
-    }
-
-    // A drag past the touch slop is a scroll, and a second finger or a cancelled touch is no tap either.
-    private void fingerMoved(WebView w, MotionEvent e) {
-        Finger f = fingers.get(tabs.tabOf.get(w));
-        if (f == null || f.upAt != 0 || f.moved) return;
-        if (e.getActionMasked() != MotionEvent.ACTION_MOVE
-                || Math.hypot(e.getX() - f.x, e.getY() - f.y) > android.view.ViewConfiguration.get(this).getScaledTouchSlop())
-            f.moved = true;
-    }
-
-    // Finger up: WebView's own hit test, which also sees links inside iframes.
-    private void noteFingerLink(WebView w) {
-        Finger f = fingers.get(tabs.tabOf.get(w));
-        if (f == null) return;
-        f.upAt = android.os.SystemClock.uptimeMillis();
-        if (f.moved) return;
-        Message msg = new Handler(Looper.getMainLooper(), m -> {
-            addSite(f.sites, m.getData().getString("url"));
-            return true;
-        }).obtainMessage();
-        w.requestFocusNodeHref(msg);
-    }
-
-    private static void addSite(Set<String> sites, String url) {
-        if (url == null || !isWeb(Uri.parse(url))) return;
-        String site = siteOf(url);
-        if (!site.isEmpty()) sites.add(site);
-    }
-
-    // The sites under the finger in this tab's last tap, or null when there was no tap in the last FINGER_MS.
-    private Set<String> fingerSites(Tab tab) {
-        Finger f = fingers.get(tab);
-        if (f == null || f.moved || (f.upAt != 0 && android.os.SystemClock.uptimeMillis() - f.upAt > FINGER_MS)) return null;
-        return f.sites;
-    }
-
-    private boolean fingerOn(Tab tab, String site) {
-        Set<String> sites = fingerSites(tab);
-        return sites != null && sites.contains(site);
-    }
-
     private static Nav navOf(WebView v, String url) {
         android.webkit.WebBackForwardList list = v.copyBackForwardList();
         int i = list.getCurrentIndex(), n = list.getSize();
@@ -1983,7 +1892,7 @@ public class MainActivity extends Activity {
         Nav now = navOf(view, url), before = committed.put(view, now);
         if (!RedirectRules.postedAway(post, url, before, now)) return;
         String host = Uri.parse(url).getHost();
-        Verdict next = RedirectRules.afterPost(isUserBlocked(host), lists.isAd(host), fingerOn(tab, now.site), asking());
+        Verdict next = RedirectRules.afterPost(isUserBlocked(host), lists.isAd(host), fingers.fingerOn(tab, now.site), asking());
         if (next == Verdict.BLOCK_USER || next == Verdict.BLOCK_AD) { // the request itself got an empty page (shouldInterceptRequest)
             blocked((next == Verdict.BLOCK_USER ? "เว็บที่คุณบล็อกไว้ (" : "ลิงก์โฆษณา (") + baseDomain(host) + ")");
             undoPost(view, tab, now.index);
@@ -2134,10 +2043,10 @@ public class MainActivity extends Activity {
             ((WebView) v).requestFocusNodeHref(msg);
         } else if (type == WebView.HitTestResult.UNKNOWN_TYPE) {
             // ads in iframes or plain boxes give no link or image; offer to hide them unless it's ordinary text
-            String x = String.valueOf(touchX), y = String.valueOf(touchY);
+            String x = String.valueOf(fingers.touchX), y = String.valueOf(fingers.touchY);
             ((WebView) v).evaluateJavascript(scripts.adAt + "(" + x + "," + y + ")",
                     r -> {
-                        if ("true".equals(r)) startPickerAt(touchX, touchY);
+                        if ("true".equals(r)) startPickerAt(fingers.touchX, fingers.touchY);
                     });
         }
     }
@@ -2150,7 +2059,7 @@ public class MainActivity extends Activity {
         List<String> names = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         String l = link, img = image;
-        float x = touchX, y = touchY;
+        float x = fingers.touchX, y = fingers.touchY;
         if (l != null) {
             names.add("เปิดในแท็บใหม่ในกลุ่ม");
             acts.add(() -> tabs.newTab(l, tabs.ensureGroup(cur), false));
