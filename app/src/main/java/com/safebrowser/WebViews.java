@@ -53,7 +53,7 @@ final class WebViews {
             // the page the download came from: the tab itself, or for a popup the tab that opened it
             Guard.Pending p = act.guard.pending.get(w);
             WebView from = p == null ? w : p.opener != null && p.opener.view != null ? p.opener.view : act.web;
-            act.downloads.confirmDownload(url, ua, disposition, mime, from == null ? null : from.getUrl());
+            act.downloads.fromPage(p == null ? w : null, url, ua, disposition, mime, from == null ? null : from.getUrl());
             act.guard.appLoads.remove(w); // the load ended in a file, so no page will commit to end its trust
             if (act.guard.pending.containsKey(w)) act.guard.discard(w); // a popup that was only a download has nothing left to show
         });
@@ -67,6 +67,14 @@ final class WebViews {
         w.setOnTouchListener((v, e) -> act.fingers.onTouch(w, e));
         w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> act.bars.onPageScroll(w, y, oldY));
         return w;
+    }
+
+    // Desktop mode: a desktop browser's user agent, and pages laid out as wide as a desktop screen.
+    static void setDesktop(WebView w, boolean on) {
+        WebSettings s = w.getSettings();
+        s.setUserAgentString(on ? Tab.DESKTOP_UA : null);
+        s.setUseWideViewPort(on);
+        s.setLoadWithOverviewMode(on);
     }
 
     // Takes a WebView off the screen and frees it.

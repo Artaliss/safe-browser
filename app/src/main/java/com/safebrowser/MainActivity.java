@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     final JsDialogs jsDialogs = new JsDialogs(this);
     final Menus menus = new Menus(this);
     final WebViews webs = new WebViews(this);
+    final ExternalLinks links = new ExternalLinks(this);
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -275,7 +276,7 @@ public class MainActivity extends Activity {
         else if (switcher.selecting) switcher.setSelecting(false);
         else if (switcher.panel.getVisibility() == View.VISIBLE) switcher.hideSwitcher();
         else if (find.findBar.getVisibility() == View.VISIBLE) find.closeFind();
-        else if (web.canGoBack()) web.goBack();
+        else if (web.canGoBack()) guard.appHistory(web, -1);
         else if (tabs.allTabs().contains(tabs.openedFrom.get(cur))) tabs.closeToOpener(cur); // a tab a link just opened: close it, back to that link's page
         else moveTaskToBack(true); // a kept tab: leave the app, tabs stay open
     }

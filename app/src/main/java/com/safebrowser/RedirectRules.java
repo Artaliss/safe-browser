@@ -58,7 +58,12 @@ final class RedirectRules {
     // Otherwise the user is asked, unless the page has no host or a question is up already: pages that keep
     // firing jumps get one question.
     static Verdict landing(Set<String> picked, String landedSite, boolean hasHost, boolean asking) {
-        if (picked.contains(landedSite)) return Verdict.GO;
+        return landing(picked, "", landedSite, hasHost, asking, null);
+    }
+
+    // The same, where the user may also have said to always go from site `from` to landedSite ("ไปเสมอ").
+    static Verdict landing(Set<String> picked, String from, String landedSite, boolean hasHost, boolean asking, AlwaysGo always) {
+        if (picked.contains(landedSite) || (always != null && always.allows(from, landedSite))) return Verdict.GO;
         if (!hasHost || asking) return Verdict.DROP;
         return Verdict.ASK;
     }
@@ -75,9 +80,14 @@ final class RedirectRules {
     // What happens to such a page: blocked hosts go back at once, a form under the finger was the user's pick,
     // and otherwise the user is asked, unless a question is up already.
     static Verdict afterPost(boolean userBlocked, boolean ad, boolean picked, boolean asking) {
+        return afterPost(userBlocked, ad, picked, false, asking);
+    }
+
+    // The same, where always says the user chose "ไปเสมอ" for this pair of sites before. A block still wins.
+    static Verdict afterPost(boolean userBlocked, boolean ad, boolean picked, boolean always, boolean asking) {
         if (userBlocked) return Verdict.BLOCK_USER;
         if (ad) return Verdict.BLOCK_AD;
-        if (picked) return Verdict.GO;
+        if (picked || always) return Verdict.GO;
         if (asking) return Verdict.DROP;
         return Verdict.ASK;
     }

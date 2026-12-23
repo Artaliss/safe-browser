@@ -21,6 +21,7 @@ final class Scripts {
     final String picker; // the tap-to-hide element picker
     final String adAt; // a function of (x, y): is what a long-press found worth hiding?
     final String hideStyle; // a function of the hide rules' CSS
+    final String blobRead, blobPart, downloadName; // saving a file the page made itself (see Downloads.fromPage)
 
     private static Scripts loaded;
 
@@ -41,6 +42,9 @@ final class Scripts {
         picker = read(r, R.raw.picker);
         adAt = read(r, R.raw.ad_at);
         hideStyle = read(r, R.raw.hide_style);
+        blobRead = read(r, R.raw.blob_read);
+        blobPart = read(r, R.raw.blob_part);
+        downloadName = read(r, R.raw.download_name);
     }
 
     private static String read(Resources r, int id) {

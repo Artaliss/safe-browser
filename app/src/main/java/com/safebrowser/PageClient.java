@@ -30,7 +30,7 @@ final class PageClient extends WebViewClient {
         Tab tab = act.tabs.tabOf.get(view);
         if (tab == null) return true; // a WebView on its way out (see discard): it goes nowhere
         if (act.images.lensExactTab(view, to.toString())) return true;
-        if (!isWeb(to)) return stop(view, tab, act.getString(R.string.blocked_app_link, to.getScheme()));
+        if (!isWeb(to)) return act.links.open(view, tab, to, req.hasGesture()) || stop(view, tab, act.getString(R.string.blocked_app_link, to.getScheme()));
         // redirects are only stopped for sites on the user's blacklist
         if (act.blocker.isUserBlocked(to.getHost()))
             return stop(view, tab, act.getString(R.string.blocked_user_site, baseDomain(to.getHost())));

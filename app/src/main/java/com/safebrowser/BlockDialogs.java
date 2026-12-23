@@ -12,8 +12,8 @@ import java.util.Map;
 import static com.safebrowser.Hosts.baseDomain;
 import static com.safebrowser.Hosts.siteOf;
 
-// The two block-list screens: the hosts the current page pulled from, with a way to block one, and the user's own
-// list of blocked sites to add to or remove from.
+// The block-list screens: the hosts the current page pulled from, with a way to block one, the user's own list of
+// blocked sites to add to or remove from, and the jumps the user lets through without a question.
 final class BlockDialogs {
     private final MainActivity act;
 
@@ -83,6 +83,8 @@ final class BlockDialogs {
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show());
+        int pairs = act.guard.always().size();
+        if (pairs > 0) d.setPositiveButton(act.getString(R.string.always_list_button, String.valueOf(pairs)), (dlg, i) -> showAlways());
         d.setNeutralButton(R.string.blocked_add, (dlg, i) -> {
             EditText in = new EditText(act);
             in.setHint(R.string.blocked_add_hint);
@@ -98,6 +100,31 @@ final class BlockDialogs {
                         else act.blocker.blockSite(h);
                     })
                     .setNegativeButton(R.string.cancel, null)
+                    .show();
+        });
+        d.show();
+    }
+
+    // The jumps the user said may always go ("ไปเสมอ" in the guard's question), one source and destination site a
+    // row. Tapping one offers to take it back, so that jump gets the question again.
+    void showAlways() {
+        List<String[]> pairs = act.guard.always().list();
+        String[] rows = new String[pairs.size()];
+        for (int i = 0; i < rows.length; i++) rows[i] = act.getString(R.string.always_row, pairs.get(i)[0], pairs.get(i)[1]);
+        AlertDialog.Builder d = new AlertDialog.Builder(act).setTitle(R.string.always_title)
+                .setNegativeButton(R.string.close, (x, y) -> showBlocked());
+        if (rows.length == 0) d.setMessage(R.string.always_none);
+        else d.setItems(rows, (dlg, i) -> {
+            String[] p = pairs.get(i);
+            new AlertDialog.Builder(act)
+                    .setTitle(act.getString(R.string.always_remove_ask, p[0], p[1]))
+                    .setMessage(R.string.always_remove_note)
+                    .setPositiveButton(R.string.always_remove, (x, y) -> {
+                        act.guard.always().remove(p[0], p[1]);
+                        act.guard.saveAlways();
+                        showAlways();
+                    })
+                    .setNegativeButton(R.string.cancel, (x, y) -> showAlways())
                     .show();
         });
         d.show();

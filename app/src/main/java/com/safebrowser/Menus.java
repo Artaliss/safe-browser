@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 
 import static com.safebrowser.Hosts.baseDomain;
+import static com.safebrowser.Hosts.sameSite;
 import static com.safebrowser.Urls.HOME;
 import static com.safebrowser.Urls.isWeb;
 
@@ -61,17 +62,26 @@ final class Menus {
         float x = act.fingers.touchX, y = act.fingers.touchY;
         if (l != null) {
             names.add(act.getString(R.string.link_open_in_group));
-            acts.add(() -> act.tabs.newTab(l, act.tabs.ensureGroup(act.cur), false));
+            acts.add(() -> {
+                Tab from = act.cur;
+                // a new tab takes its opener's desktop mode; it loads later, set up for it (see TabLife.pumpLoads)
+                act.tabs.newTab(l, act.tabs.ensureGroup(from), false).desktop = from.desktop;
+            });
             names.add(act.getString(R.string.link_open));
             acts.add(() -> {
                 Tab from = act.cur, tab = act.tabs.newTab(l, act.tabs.groupOf(from), false);
+                tab.desktop = from.desktop;
                 act.tabs.openedFrom.put(tab, from); // before select, which would otherwise count this as a switch to another tab
                 act.tabs.select(tab);
             });
             names.add(act.getString(R.string.link_copy));
             acts.add(() -> copy(l));
-            String host = Uri.parse(l).getHost();
-            if (host != null && !act.blocker.isUserBlocked(host)) {
+            names.add(act.getString(R.string.link_share));
+            acts.add(() -> share(l));
+            String host = Uri.parse(l).getHost(), page = act.web.getUrl();
+            // a link to the page's own site is no ad to block
+            boolean own = page != null && sameSite(host, Uri.parse(page).getHost());
+            if (host != null && !own && !act.blocker.isUserBlocked(host)) {
                 names.add(act.getString(R.string.link_block_site, baseDomain(host)));
                 acts.add(() -> {
                     act.blocker.blockSite(host);
@@ -111,7 +121,7 @@ final class Menus {
         Group group = act.tabs.groupOf(tab);
         boolean desktop = tab.desktop;
         // everyday actions on top, the rest folded into three submenus
-        if (act.web.canGoForward()) add(m, act.getString(R.string.menu_forward), act.web::goForward);
+        if (act.web.canGoForward()) add(m, act.getString(R.string.menu_forward), () -> act.guard.appHistory(act.web, 1));
         add(m, act.getString(R.string.new_tab), () -> act.tabs.newTab(HOME));
         add(m, marked ? act.getString(R.string.menu_bookmark_remove) : act.getString(R.string.menu_bookmark_add), act.library::toggleBookmark);
         add(m, act.getString(R.string.bookmarks), act.library::showBookmarks);
@@ -129,7 +139,7 @@ final class Menus {
         add(page, act.getString(R.string.menu_close_tab), () -> {
             if (act.tabs.allTabs().contains(tab)) act.tabs.closeTab(tab);
         });
-        add(page, act.getString(R.string.menu_home), () -> act.web.loadUrl(HOME));
+        add(page, act.getString(R.string.menu_home), () -> act.guard.appLoad(act.web, HOME));
 
         Menu ads = m.addSubMenu(act.getString(R.string.menu_ads));
         add(ads, act.getString(R.string.menu_uncover), () -> act.web.evaluateJavascript(act.scripts.uncoverAll,
@@ -194,7 +204,11 @@ final class Menus {
     }
 
     private void share() {
-        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, act.web.getUrl());
+        share(act.web.getUrl());
+    }
+
+    private void share(String url) {
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url);
         act.startActivity(Intent.createChooser(i, act.getString(R.string.share_title)));
     }
 

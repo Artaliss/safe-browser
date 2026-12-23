@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colours the themes change so text passes WCAG AA (4.5:1). Material's own accent, teal #009688, is 3.7:1 on a
+     white dialog, so dialog buttons were too pale; the default hint grey is 2.7:1 on white. -->
+<resources>
+    <color name="accent_light">#1967D2</color> <!-- 5.4:1 on white -->
+    <color name="hint_light">#6E6E6E</color> <!-- 5.1:1 on white, 4.9:1 on the #FAFAFA background -->
+    <color name="hint_dark">#B8B8B8</color> <!-- 5.1:1 on the #424242 dialog, 6.7:1 on the #303030 background -->
+</resources>
