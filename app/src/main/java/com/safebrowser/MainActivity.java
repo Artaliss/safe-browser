@@ -44,24 +44,25 @@ import static com.safebrowser.Urls.toUrl;
 public class MainActivity extends Activity {
     static final int REQ_FILE = 1;
     static final int REQ_IMAGE = 2;
-    Tab cur; // current tab
-    WebView web; // cur's WebView; select() keeps the two in step
-    FrameLayout frame;
-    SwipeRefreshLayout pull;
-    EditText bar;
-    ProgressBar progress;
-    SharedPreferences prefs;
     // file work for snapshots and history, one job at a time in order, at background priority so it never
     // competes with scrolling; shared by every activity instance
     static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         r.run();
     }, "io"));
+    // the main thread's handler; onDestroy empties it, so every part posts its delayed work here
+    final Handler ui = new Handler(Looper.getMainLooper());
+    SharedPreferences prefs;
+    boolean dark;
+    Tab cur; // current tab
+    WebView web; // cur's WebView; select() keeps the two in step
+    FrameLayout frame;
+    SwipeRefreshLayout pull;
+    EditText bar;
+    ProgressBar progress;
     boolean docStart; // WebView can add scripts at document start
     Scripts scripts; // what the app puts into pages, from res/raw
     String startScript, cleanScript; // see onCreate
-    boolean dark;
-
     ValueCallback<Uri[]> fileCallback;
 
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
@@ -86,8 +87,6 @@ public class MainActivity extends Activity {
     final JsDialogs jsDialogs = new JsDialogs(this);
     final Menus menus = new Menus(this);
     final WebViews webs = new WebViews(this);
-
-    final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -237,14 +236,6 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    // For work handed back from another thread. A dialog shown after this Activity is gone (recreate() for
-    // dark mode, say) would crash the app, so the work is dropped then.
-    void onUi(Runnable r) {
-        runOnUiThread(() -> {
-            if (!isFinishing() && !isDestroyed()) r.run();
-        });
-    }
-
     // Android can kill the app while it sits in the background. Keeping the history of the tab on screen
     // lets the return trip restore that page from cache instead of fetching it again.
     @Override
@@ -261,38 +252,6 @@ public class MainActivity extends Activity {
         p.writeBundle(page);
         if (p.dataSize() < 100_000) out.putBundle("page", page);
         p.recycle();
-    }
-
-    GradientDrawable box(int fill, int stroke, float strokeDp, float radiusDp) {
-        float d = getResources().getDisplayMetrics().density;
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        g.setStroke(Math.round(strokeDp * d), stroke);
-        g.setCornerRadius(radiusDp * d);
-        return g;
-    }
-
-    @Override
-    public void onCreateContextMenu(ContextMenu menu, View v, ContextMenu.ContextMenuInfo info) {
-        menus.longPress(v);
-    }
-
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent ev) {
-        full.watchVideoTouch(ev);
-        return super.dispatchTouchEvent(ev);
-    }
-
-    JSONArray load(String key) {
-        try {
-            return new JSONArray(prefs.getString(key, "[]"));
-        } catch (JSONException e) {
-            return new JSONArray();
-        }
-    }
-
-    void save(String key, JSONArray a) {
-        prefs.edit().putString(key, a.toString()).apply();
     }
 
     @Override
@@ -319,15 +278,58 @@ public class MainActivity extends Activity {
         else moveTaskToBack(true); // a kept tab: leave the app, tabs stay open
     }
 
-    void hideKeyboard(View v) {
-        v.clearFocus();
-        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0);
+    @Override
+    public void onCreateContextMenu(ContextMenu menu, View v, ContextMenu.ContextMenuInfo info) {
+        menus.longPress(v);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        full.watchVideoTouch(ev);
+        return super.dispatchTouchEvent(ev);
+    }
+
+    // ---- helpers the parts share ----
+
+    // For work handed back from another thread. A dialog shown after this Activity is gone (recreate() for
+    // dark mode, say) would crash the app, so the work is dropped then.
+    void onUi(Runnable r) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) r.run();
+        });
+    }
+
+    void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
     void blocked(String what) {
         toast("บล็อกแล้ว: " + what);
     }
 
-    void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-    }}
+    void hideKeyboard(View v) {
+        v.clearFocus();
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0);
+    }
+
+    GradientDrawable box(int fill, int stroke, float strokeDp, float radiusDp) {
+        float d = getResources().getDisplayMetrics().density;
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setStroke(Math.round(strokeDp * d), stroke);
+        g.setCornerRadius(radiusDp * d);
+        return g;
+    }
+
+    JSONArray load(String key) {
+        try {
+            return new JSONArray(prefs.getString(key, "[]"));
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    void save(String key, JSONArray a) {
+        prefs.edit().putString(key, a.toString()).apply();
+    }
+}
