@@ -31,5 +31,13 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+        <!-- looks over a finished update download (see MainActivity.UpdateCheck) -->
+        <receiver
+            android:name=".MainActivity$UpdateCheck"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

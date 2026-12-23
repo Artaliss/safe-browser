@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * Finds a host's registrable domain (the part a person can buy, like example.co.th or user.github.io)
@@ -46,6 +47,11 @@ final class PublicSuffix {
      * "PopAds.NET." and "popads.net" are the same host to a browser, so they must be the same here.
      * Returns null for null, and the lower-cased text when it can't be turned into punycode.
      */
+    // Turns a Unicode host into punycode, throwing IllegalArgumentException on one it can't. java.net.IDN follows the
+    // old IDNA2003 rules, so "fa\u00df.de" comes out as "fass.de"; Chromium, and so WebView, keeps the \u00df under UTS #46.
+    // The app sets this to Android's UTS #46 converter so hosts typed by the user match the ones WebView reports.
+    static volatile UnaryOperator<String> toAscii = h -> IDN.toASCII(h, IDN.ALLOW_UNASSIGNED);
+
     static String normalize(String host) {
         if (host == null) return null;
         String h = host.toLowerCase(Locale.ROOT);
@@ -55,7 +61,7 @@ final class PublicSuffix {
         for (int i = 0; i < h.length(); i++) {
             if (h.charAt(i) < 0x80) continue;
             try {
-                return IDN.toASCII(h, IDN.ALLOW_UNASSIGNED).toLowerCase(Locale.ROOT);
+                return toAscii.apply(h).toLowerCase(Locale.ROOT);
             } catch (IllegalArgumentException e) {
                 return h;
             }
