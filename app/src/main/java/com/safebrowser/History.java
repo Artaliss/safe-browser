@@ -64,15 +64,7 @@ final class History {
             json = prefs.getString(legacyKey, null);
             migrate = json != null;
         }
-        try {
-            JSONArray a = new JSONArray(json == null ? "[]" : json);
-            for (int i = 0; i < a.length(); i++) {
-                JSONArray e = a.optJSONArray(i);
-                if (e != null) visits.add(new Visit(Urls.cap(e.optString(0), MAX_TEXT), Urls.cap(e.optString(1), MAX_TEXT), e.optLong(2, 0)));
-            }
-        } catch (JSONException ignored) {
-        }
-        while (visits.size() > MAX) visits.remove(0);
+        visits.addAll(parse(json));
         if (migrate) {
             List<Visit> copy = new ArrayList<>(visits);
             io.execute(() -> {
@@ -86,10 +78,7 @@ final class History {
     }
 
     void add(String title, String url) {
-        if (!visits.isEmpty() && url.equals(visits.get(visits.size() - 1).url)) return;
-        visits.add(new Visit(Urls.cap(title, MAX_TEXT), Urls.cap(url, MAX_TEXT), System.currentTimeMillis()));
-        while (visits.size() > MAX) visits.remove(0);
-        changed();
+        if (append(visits, title, url, System.currentTimeMillis())) changed();
     }
 
     void remove(Visit v) {
@@ -123,11 +112,9 @@ final class History {
     // io thread: the list as JSON [[title, url, time], ...], into a temporary file first so a crash mid-write
     // leaves the old file whole
     private boolean save(List<Visit> list) {
-        JSONArray a = new JSONArray();
-        for (Visit v : list) a.put(new JSONArray().put(v.title).put(v.url).put(v.time));
         File tmp = new File(file.getPath() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(a.toString().getBytes(StandardCharsets.UTF_8));
+            out.write(toJson(list).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             tmp.delete();
             return false;
@@ -135,5 +122,36 @@ final class History {
         if (tmp.renameTo(file)) return true;
         tmp.delete();
         return false;
+    }
+
+    // The visits in a saved list, oldest first, at most MAX of them, each title and URL at most MAX_TEXT long.
+    // null or a list that doesn't parse gives none.
+    static List<Visit> parse(String json) {
+        List<Visit> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(json == null ? "[]" : json);
+            for (int i = 0; i < a.length(); i++) {
+                JSONArray e = a.optJSONArray(i);
+                if (e != null) out.add(new Visit(Urls.cap(e.optString(0), MAX_TEXT), Urls.cap(e.optString(1), MAX_TEXT), e.optLong(2, 0)));
+            }
+        } catch (JSONException ignored) {
+        }
+        while (out.size() > MAX) out.remove(0);
+        return out;
+    }
+
+    // Adds a visit at the end, dropping the oldest past MAX. A reload of the newest URL adds nothing: false then.
+    static boolean append(List<Visit> visits, String title, String url, long time) {
+        if (!visits.isEmpty() && url.equals(visits.get(visits.size() - 1).url)) return false;
+        visits.add(new Visit(Urls.cap(title, MAX_TEXT), Urls.cap(url, MAX_TEXT), time));
+        while (visits.size() > MAX) visits.remove(0);
+        return true;
+    }
+
+    // as the file keeps them: [[title, url, time], ...]
+    static String toJson(List<Visit> list) {
+        JSONArray a = new JSONArray();
+        for (Visit v : list) a.put(new JSONArray().put(v.title).put(v.url).put(v.time));
+        return a.toString();
     }
 }

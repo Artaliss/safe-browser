@@ -265,11 +265,6 @@ public class MainActivity extends Activity {
     private static final String TOP_CHECK = "(function(){var D=document;Object.defineProperty(window,'__sbTop',{value:function(x,y){"
             + "for(var e=D.elementFromPoint(x,y);e;e=e.parentElement)if(e.scrollTop>0)return false;"
             + "var s=D.scrollingElement;return !s||s.scrollTop<=0;}});})();";
-    // Common ad slots, hidden on every site (each its own rule so one selector the engine rejects can't void the rest)
-    private static final String[] GENERIC_HIDE = {"ins.adsbygoogle", ".adsbygoogle", "[id^=div-gpt-ad]", "[id^=google_ads_iframe]",
-            "[data-ad-slot]", "[data-ad-unit]", "[data-google-query-id]", "amp-ad", "amp-embed", "[id^=taboola]", ".OUTBRAIN",
-            ".ad-banner", ".banner-ad", ".ads-banner", ".adsbox", ".ad-container", ".ad_container", "[id^=ad-slot]",
-            "[class^=ad-slot]", "[aria-label=Advertisement]", "[aria-label=โฆษณา]"};
     private static final String UNCOVER_ALL ="(function(){var w=innerWidth,h=innerHeight,c=0;"
             + "document.querySelectorAll('body *').forEach(function(e){var s=getComputedStyle(e);"
             + "if(s.position!=='fixed'&&s.position!=='sticky')return;var r=e.getBoundingClientRect();"
@@ -3379,22 +3374,7 @@ public class MainActivity extends Activity {
         String version = Hosts.psl == null ? "" : Hosts.psl.version;
         if (version.equals(prefs.getString("pslVersion", null))) return;
         JSONArray hosts = BlockList.migrate(load("blocklist"));
-        JSONObject rules = hiddenRules(), bySite = new JSONObject();
-        try {
-            for (java.util.Iterator<String> keys = rules.keys(); keys.hasNext(); ) {
-                String key = keys.next();
-                JSONArray from = rules.optJSONArray(key);
-                if (from == null) continue;
-                String site = baseDomain(key);
-                JSONArray to = bySite.optJSONArray(site);
-                if (to == null) bySite.put(site, to = new JSONArray());
-                Set<String> have = new HashSet<>();
-                for (int i = 0; i < to.length(); i++) have.add(to.optString(i));
-                for (int i = 0; i < from.length(); i++) if (have.add(from.optString(i))) to.put(from.optString(i));
-            }
-        } catch (JSONException e) {
-            bySite = rules;
-        }
+        JSONObject bySite = HideRules.bySite(hiddenRules());
         prefs.edit().putString("blocklist", hosts.toString()).putString("hidden", bySite.toString())
                 .putString("pslVersion", version).apply();
     }
@@ -3551,27 +3531,13 @@ public class MainActivity extends Activity {
         prefs.edit().putString("hidden", all.toString()).apply();
     }
 
-    // The page answers the picker itself and can answer anything, so a rule that could close the selector
-    // and start CSS of its own ({ } ; @) is refused. false when refused.
+    // false when the rule is refused (see HideRules.safeSelector)
     private boolean addHidden(String url, String selector) {
-        if (!safeSelector(selector)) return false;
+        if (!HideRules.safeSelector(selector)) return false;
         JSONArray a = hiddenFor(url);
         for (int i = 0; i < a.length(); i++) if (selector.equals(a.optString(i))) return true;
         setHiddenFor(url, a.put(selector));
         return true;
-    }
-
-    private static boolean safeSelector(String s) {
-        for (int i = 0; i < s.length(); i++) if ("{};@".indexOf(s.charAt(i)) >= 0) return false;
-        return true;
-    }
-
-    private static final String GENERIC_CSS;
-
-    static {
-        StringBuilder css = new StringBuilder();
-        for (String sel : GENERIC_HIDE) css.append(sel).append("{display:none!important}");
-        GENERIC_CSS = css.toString();
     }
 
     // the hidden rules each WebView's page got last, with its URL, so pageDone can skip sending them again
@@ -3585,9 +3551,7 @@ public class MainActivity extends Activity {
     // the second call on the same document (pageDone after onPageCommitVisible), which is skipped when nothing changed.
     private void applyHidden(WebView view, String url, boolean always) {
         if (url == null || !isWeb(Uri.parse(url))) return;
-        JSONArray a = hiddenFor(url);
-        StringBuilder css = new StringBuilder(GENERIC_CSS);
-        for (int i = 0; i < a.length(); i++) if (safeSelector(a.optString(i))) css.append(a.optString(i)).append("{display:none!important}");
+        String css = HideRules.css(hiddenFor(url));
         String done = url + "\n" + css;
         if (!always && done.equals(appliedCss.get(view))) return;
         appliedCss.put(view, done);
@@ -3595,7 +3559,7 @@ public class MainActivity extends Activity {
         tellBlocked(view);
         view.evaluateJavascript("(function(c){var s=document.getElementById('__sbHide');if(!s){s=document.createElement('style');"
                 + "s.id='__sbHide';(document.head||document.documentElement).appendChild(s);}if(s.textContent!==c)s.textContent=c;})("
-                + JSONObject.quote(css.toString()) + ")", null);
+                + JSONObject.quote(css) + ")", null);
     }
 
     // The user's block list is private, so it never goes into pages whole. A page only hears which of its own
