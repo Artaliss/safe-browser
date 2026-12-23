@@ -266,7 +266,7 @@ final class Switcher {
         }
         refreshCards();
         act.strip.refreshStrip();
-        if (act.cur != act.barsTab) act.showBarsFor(act.cur);
+        if (act.cur != act.bars.barsTab) act.bars.showBarsFor(act.cur);
     }
 
     // updates the cards on screen whose tab or group changed, e.g. once a snapshot is ready

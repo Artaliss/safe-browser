@@ -98,7 +98,7 @@ final class TabLife {
         boolean again = !inBackground && t.rebuiltAt != 0 && now - t.rebuiltAt < CRASH_LOOP_MS;
         t.rebuiltAt = inBackground ? 0 : now; // in the background it reloads only at onResume, maybe much later
         if (again) t.held = true;
-        act.barsTab = null; // the reloaded page gets its bars back, as after a tab switch
+        act.bars.barsTab = null; // the reloaded page gets its bars back, as after a tab switch
         act.tabs.select(t);
         if (again) act.toast("หน้าเว็บนี้ค้างซ้ำอีก เลยหยุดโหลดไว้ ดึงหน้าลงเพื่อลองใหม่");
         else if (crashed && !t.held) act.toast("หน้าเว็บนี้ค้างจนปิดไป เลยโหลดให้ใหม่");
