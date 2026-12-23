@@ -187,6 +187,7 @@ final class Library {
             if (t.view != null) t.view.clearHistory();
         }
         act.switcher.thumbs.clear();
+        act.closed.clear(); // the recently closed list names pages seen too
         act.toast(R.string.clear_data_done);
     }
 

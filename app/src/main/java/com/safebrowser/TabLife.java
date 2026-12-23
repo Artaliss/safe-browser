@@ -105,19 +105,24 @@ final class TabLife {
     // The tab keeps its url, title, favicon and back history, and its WebView is destroyed so the page and its
     // memory go. It loads again when shown (see wake), and its switcher card keeps the last snapshot.
     private void sleepTab(Tab t) {
-        WebView v = t.view;
-        if (v == null) return;
-        if (!t.blank) { // a blank tab still has everything it had before it got the WebView
-            t.url = act.tabs.urlOf(t);
-            t.title = Tabs.pageTitle(t);
-            t.icon = smallIcon(v.getFavicon());
-            Bundle state = new Bundle();
-            t.state = v.saveState(state) != null ? state : null; // the history lives outside the renderer, so it survives
-        }
+        if (t.view == null) return;
+        saveTab(t);
         busy.remove(t);
         t.asking = t.idle = false;
         t.loadingUntil = 0;
         act.tabs.dropView(t);
+    }
+
+    // Copies what the tab's page knows (url, title, favicon, back history) into the Tab, so it can load again
+    // without its WebView: before it sleeps, and before it closes in case the close is undone (see UndoClose).
+    void saveTab(Tab t) {
+        WebView v = t.view;
+        if (v == null || t.blank) return; // a blank tab still has everything it had before it got the WebView
+        t.url = act.tabs.urlOf(t);
+        t.title = Tabs.pageTitle(t);
+        t.icon = smallIcon(v.getFavicon());
+        Bundle state = new Bundle();
+        t.state = v.saveState(state) != null ? state : null; // the history lives outside the renderer, so it survives
     }
 
     // The user moved off this tab: its video, sound and animations stop now, and it becomes the most recent of

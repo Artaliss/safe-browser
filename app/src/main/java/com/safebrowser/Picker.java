@@ -55,12 +55,12 @@ final class Picker {
                 return;
             }
             if (!act.hider.addHidden(target.getUrl(), sel)) {
-                act.toast(R.string.picker_failed);
+                act.snack.show(act.getString(R.string.picker_failed));
                 return;
             }
             stopPicker();
             act.hider.applyHidden(target, target.getUrl());
-            act.toast(R.string.picker_done);
+            act.snack.show(act.getString(R.string.picker_done));
         }));
         for (Button b : new Button[]{cancel, grow, hide}) row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         bar.addView(row);

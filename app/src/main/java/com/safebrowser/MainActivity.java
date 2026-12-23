@@ -92,6 +92,8 @@ public class MainActivity extends Activity {
     final JsDialogs jsDialogs = new JsDialogs(this);
     final Menus menus = new Menus(this);
     final WebViews webs = new WebViews(this);
+    final Snackbar snack = new Snackbar(this);
+    final UndoClose closed = new UndoClose(this);
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -142,6 +144,7 @@ public class MainActivity extends Activity {
         tabs.restoreTabs();
         Set<Long> ids = new HashSet<>();
         for (Tab t : tabs.allTabs()) ids.add(t.id);
+        ids.addAll(closed.list.ids()); // and those of the recently closed tabs, for when one is reopened
         switcher.thumbs.keepOnly(ids, switcher::refreshCards); // snapshots of tabs closed in another run go
         Bundle page = saved == null ? null : saved.getBundle("page"); // the tab on screen when Android killed the app
         if (page != null && cur.blank) cur.state = page;

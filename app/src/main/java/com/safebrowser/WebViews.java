@@ -93,6 +93,7 @@ final class WebViews {
         if (view != act.web) act.life.restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
         act.library.addHistory(view.getTitle(), url);
         act.strip.refreshStripFor(view);
+        act.tabs.saveSoon(); // the tab list keeps each tab's url and title
         String host = Uri.parse(url).getHost();
         // Google's own search overlays look like full-screen layers; leave its pages alone
         if (!isGoogle(host)) view.evaluateJavascript(act.scripts.uncoverAuto, null);
