@@ -62,8 +62,9 @@ final class WebViews {
         });
         act.registerForContextMenu(w);
         // see finger_start.js; without document-start scripts there is no probe, and only plain links count as a pick
+        // blob_keep.js rides along: without it a blob download is fetched by its URL, which fails once the page revokes it
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-            WebViewCompat.addDocumentStartJavaScript(w, act.scripts.fingerStart, Collections.singleton("*"));
+            WebViewCompat.addDocumentStartJavaScript(w, act.scripts.fingerStart + "\n" + act.scripts.blobKeep, Collections.singleton("*"));
         w.setOnTouchListener((v, e) -> act.fingers.onTouch(w, e));
         w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> act.bars.onPageScroll(w, y, oldY));
         return w;

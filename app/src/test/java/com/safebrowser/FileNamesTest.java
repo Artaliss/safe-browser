@@ -31,8 +31,23 @@ public class FileNamesTest {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < 300; i++) b.append('x');
         String n = FileNames.clean(b + ".pdf", null);
-        assertEquals(120, n.length());
+        assertEquals(240, n.length());
         assertTrue(n.endsWith("x.pdf"));
+    }
+
+    @Test public void longNamesAreCutByBytesOnWholeCharacters() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 200; i++) b.append('ก'); // 3 bytes each in UTF-8
+        String n = FileNames.clean(b + ".pdf", null);
+        assertTrue(FileNames.bytes(n) <= 240);
+        assertEquals(78, n.length() - 4); // (240 - 4) / 3 whole characters
+        assertTrue(n.endsWith("ก.pdf"));
+        // an emoji, two chars in Java, is never cut in half
+        StringBuilder e = new StringBuilder();
+        for (int i = 0; i < 100; i++) e.append("\uD83D\uDE00");
+        String m = FileNames.clean(e.toString(), null);
+        assertFalse(Character.isHighSurrogate(m.charAt(m.length() - 1)));
+        assertTrue(FileNames.bytes(m) <= 240);
     }
 
     @Test public void extensions() {

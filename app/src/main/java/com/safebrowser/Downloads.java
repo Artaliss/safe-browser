@@ -44,6 +44,8 @@ final class Downloads {
     // base64 characters taken from the page per call; a multiple of 4, so each part decodes on its own
     private static final int PART = 512 * 1024;
     private static final long WAIT_MS = 100, MAX_WAIT_MS = 30_000; // for the page to finish reading a blob
+    // for one part to come back; WebView drops the answer when the tab closes, sleeps or crashes meanwhile
+    private static final long PART_MS = 15_000;
     private static final int MAX_NAME_LOOKUP = 100_000; // a longer data: URL isn't sent back to the page to find its link
 
     // Every download a page starts. source: the WebView the page is in, or null for a popup still out of sight,
@@ -114,7 +116,15 @@ final class Downloads {
             s.fail(R.string.download_page_failed);
             return;
         }
+        boolean[] answered = {false};
+        act.ui.postDelayed(() -> {
+            if (answered[0]) return;
+            answered[0] = true;
+            s.fail(R.string.download_page_failed);
+        }, PART_MS);
         w.evaluateJavascript(act.scripts.blobPart + "('" + id + "'," + from + "," + PART + ")", r -> {
+            if (answered[0]) return; // too late: the save has failed already
+            answered[0] = true;
             JSONObject o = object(r);
             String state = o == null ? "" : o.optString("s");
             if ("busy".equals(state)) {
@@ -179,10 +189,11 @@ final class Downloads {
         return m.matches("[a-z0-9.+-]+/[a-z0-9.+-]+") ? m : "application/octet-stream";
     }
 
-    // evaluateJavascript's answer as a string, "" when it is not one
+    // evaluateJavascript's answer as a string, "" when it is not one (optString would turn null into "null")
     private static String text(String json) {
         try {
-            return new JSONArray("[" + json + "]").optString(0, "");
+            Object v = new JSONArray("[" + json + "]").opt(0);
+            return v instanceof String ? (String) v : "";
         } catch (JSONException e) {
             return "";
         }

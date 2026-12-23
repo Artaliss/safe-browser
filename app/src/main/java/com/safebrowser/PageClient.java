@@ -110,6 +110,13 @@ final class PageClient extends WebViewClient {
         else if (!url.startsWith("about:")) act.guard.settleLater(view, p, Guard.QUIET_MS);
     }
 
+    // Every commit, including steps inside one document (pushState, #fragments) that never reach onPageStarted: a
+    // back or forward step the user asked for is over, so the trust appHistory gave its redirects ends.
+    @Override
+    public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+        if (act.tabs.tabOf.containsKey(view)) act.guard.appLoads.remove(view);
+    }
+
     @Override
     public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
         // all WebViews share one renderer, so popups still loading out of sight die with it: just drop them

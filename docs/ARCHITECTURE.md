@@ -60,7 +60,9 @@ Screens and dialogs
 - `FindBar`: find in page.
 - `Downloads`: the question before a download starts. Web files go to DownloadManager; files a page made
   itself (blob: and data: URLs) are read from the page and saved through MediaStore. `DataUrl` and
-  `FileNames` are the plain parts.
+  `FileNames` are the plain parts. `blob_keep.js` runs at document start next to `finger_start.js` and
+  holds on to each Blob a page makes, so a blob URL the page has already revoked can still be read.
+  Blobs made inside a cross-origin iframe can't be read; those downloads fail with a toast.
 - `ImageSearch` with `CropView`: search by image with Lens or Bing.
 - `Fullscreen`: fullscreen video and its search-by-frame button.
 

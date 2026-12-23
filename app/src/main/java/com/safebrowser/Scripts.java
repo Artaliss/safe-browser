@@ -22,6 +22,7 @@ final class Scripts {
     final String adAt; // a function of (x, y): is what a long-press found worth hiding?
     final String hideStyle; // a function of the hide rules' CSS
     final String blobRead, blobPart, downloadName; // saving a file the page made itself (see Downloads.fromPage)
+    final String blobKeep; // installed at document start: the Blobs and link names those three read
 
     private static Scripts loaded;
 
@@ -45,6 +46,7 @@ final class Scripts {
         blobRead = read(r, R.raw.blob_read);
         blobPart = read(r, R.raw.blob_part);
         downloadName = read(r, R.raw.download_name);
+        blobKeep = read(r, R.raw.blob_keep);
     }
 
     private static String read(Resources r, int id) {
