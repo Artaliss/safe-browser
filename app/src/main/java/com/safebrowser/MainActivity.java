@@ -4,22 +4,15 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
-import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
@@ -61,14 +54,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
 import org.json.JSONException;
-import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -132,6 +119,7 @@ public class MainActivity extends Activity {
     final ImageSearch images = new ImageSearch(this);
     final Fullscreen full = new Fullscreen(this);
     final Downloads downloads = new Downloads(this);
+    final Updater updater = new Updater(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
     // JavaScript dialogs per tab: how many since its page started, and the site the user silenced
@@ -204,164 +192,7 @@ public class MainActivity extends Activity {
         Bundle page = saved == null ? null : saved.getBundle("page"); // the tab on screen when Android killed the app
         if (page != null && cur.blank) cur.state = page;
         if (saved == null) handleIntent(getIntent()); // recreate() would reopen the same link
-        if (System.currentTimeMillis() - prefs.getLong("lastUpdateCheck", 0) > 6 * 3600_000L) checkUpdate(false);
-        // an update download that finished while the app was closed still gets looked over
-        long update = prefs.getLong("updateId", -1);
-        if (update >= 0) UpdateCheck.finished(getApplicationContext(), update);
-    }
-
-    // ---- self-update from GitHub Releases ----
-
-    private static final String RELEASES = "https://api.github.com/repos/Artaliss/safe-browser/releases/latest";
-    private static final String DOWNLOAD_PREFIX = "https://github.com/Artaliss/safe-browser/releases/download/";
-    private static final String UPDATE_APK = "SafeBrowser.apk"; // the release file build.yml uploads
-
-    private long installedVersion() {
-        try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
-        } catch (PackageManager.NameNotFoundException e) {
-            return 0;
-        }
-    }
-
-    private void checkUpdate(boolean manual) {
-        // a debug build is a change being tried out; the release would install over it
-        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            if (manual) toast("บิลด์ทดสอบไม่เช็กอัปเดต");
-            return;
-        }
-        prefs.edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply();
-        new Thread(() -> {
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(10000);
-                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
-                    for (String line; (line = r.readLine()) != null; ) sb.append(line);
-                }
-                JSONObject rel = new JSONObject(sb.toString());
-                long latest = Long.parseLong(rel.getString("tag_name").substring(1));
-                JSONArray assets = rel.getJSONArray("assets");
-                String found = null;
-                for (int i = 0; i < assets.length(); i++) {
-                    JSONObject a = assets.getJSONObject(i);
-                    if (UPDATE_APK.equals(a.optString("name"))) found = a.getString("browser_download_url");
-                }
-                if (found == null) throw new IOException("รีลีสล่าสุดไม่มีไฟล์ " + UPDATE_APK);
-                String apk = found;
-                String notes = rel.optString("body");
-                onUi(() -> {
-                    if (latest > installedVersion() && apk.startsWith(DOWNLOAD_PREFIX)) offerUpdate(latest, apk, notes);
-                    else if (manual) toast("เป็นเวอร์ชันล่าสุดแล้ว (build " + installedVersion() + ")");
-                });
-            } catch (IOException | JSONException | RuntimeException e) {
-                if (manual) onUi(() -> toast("เช็กอัปเดตไม่ได้: " + e.getMessage()));
-            }
-        }).start();
-    }
-
-    private void offerUpdate(long build, String apk, String notes) {
-        new AlertDialog.Builder(this)
-                .setTitle("มีเวอร์ชันใหม่ (build " + build + ")")
-                .setMessage(notes.isEmpty() ? "อัปเดตเลยไหม" : notes)
-                .setPositiveButton("อัปเดต", (d, w) -> downloadUpdate(build, apk))
-                .setNegativeButton("ไว้ทีหลัง", null)
-                .show();
-    }
-
-    // The app never installs APKs itself (that looks like a dropper to Play Protect); the system installer
-    // opens when the user taps the finished download, and it only accepts an APK signed with this app's key.
-    // The file goes to the app's own folder, where other apps can't swap it, and UpdateCheck looks it over the
-    // moment it lands.
-    private void downloadUpdate(long build, String apk) {
-        long id = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(new DownloadManager.Request(Uri.parse(apk))
-                .setTitle("Safe Browser update")
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "SafeBrowser-" + build + ".apk"));
-        prefs.edit().putLong("updateId", id).putLong("updateBuild", build).apply();
-        new AlertDialog.Builder(this)
-                .setTitle("กำลังโหลดอัปเดต")
-                .setMessage("โหลดเสร็จแล้วจะมีแจ้งเตือน แตะแจ้งเตือนนั้นเพื่อติดตั้ง ถ้าไฟล์ที่ได้ไม่ใช่อัปเดตของแอปนี้ แอปจะลบทิ้งให้")
-                .setPositiveButton("ตกลง", null)
-                .show();
-    }
-
-    // Looks over the update download as soon as it finishes: it must be this app, the build the release named,
-    // signed with the same key as the copy installed now. Anything else is deleted before anyone opens it. The
-    // manifest declares it, so Android starts the app to run it even if the app was closed during the download.
-    // The broadcast comes from the downloads provider, another app, so the receiver is exported; a fake one from
-    // some other app only makes it look at the download again.
-    public static class UpdateCheck extends BroadcastReceiver {
-        @Override
-        public void onReceive(Context c, Intent intent) {
-            if (DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction()))
-                finished(c.getApplicationContext(), intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1));
-        }
-
-        // true once the update download is over and dealt with; false while it runs, or for anyone else's download
-        static boolean finished(Context app, long id) {
-            SharedPreferences prefs = app.getSharedPreferences("browser", Context.MODE_PRIVATE);
-            if (id < 0 || id != prefs.getLong("updateId", -1)) return false;
-            DownloadManager dm = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
-            int status;
-            String local;
-            try (Cursor q = dm.query(new DownloadManager.Query().setFilterById(id))) {
-                if (q == null || !q.moveToFirst()) { // cancelled by the user
-                    prefs.edit().remove("updateId").apply();
-                    return true;
-                }
-                status = q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-                local = q.getString(q.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
-            }
-            if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return false;
-            prefs.edit().remove("updateId").apply();
-            if (status == DownloadManager.STATUS_FAILED) return true;
-            String problem = problem(app, local == null ? null : Uri.parse(local).getPath(), prefs.getLong("updateBuild", 0));
-            if (problem != null) {
-                dm.remove(id); // takes the file and its notification away
-                Toast.makeText(app, "ไฟล์อัปเดตไม่ถูกต้อง เลยลบทิ้งแล้ว: " + problem, Toast.LENGTH_LONG).show();
-            }
-            return true;
-        }
-
-        // null when the file passes
-        static String problem(Context app, String path, long build) {
-            PackageManager pm = app.getPackageManager();
-            PackageInfo apk = path == null ? null : pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES);
-            if (apk == null) return "เปิดเป็นแอปไม่ได้";
-            if (!app.getPackageName().equals(apk.packageName)) return "เป็นแอปอื่น (" + apk.packageName + ")";
-            if (apk.getLongVersionCode() != build) return "เป็น build " + apk.getLongVersionCode() + " ไม่ใช่ build " + build;
-            Set<String> mine;
-            try {
-                mine = signers(pm.getPackageInfo(app.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES));
-            } catch (PackageManager.NameNotFoundException e) {
-                return "อ่านลายเซ็นของแอปที่ติดตั้งอยู่ไม่ได้";
-            }
-            Set<String> theirs = signers(apk);
-            if (mine.isEmpty() || theirs.isEmpty()) return "อ่านลายเซ็นไม่ได้";
-            if (!mine.equals(theirs)) return "เซ็นด้วยกุญแจคนละดอกกับแอปที่ติดตั้งอยู่";
-            return null;
-        }
-
-        // SHA-256 of each certificate the package's contents are signed with now
-        static Set<String> signers(PackageInfo info) {
-            Set<String> out = new HashSet<>();
-            if (info == null || info.signingInfo == null) return out;
-            for (android.content.pm.Signature s : info.signingInfo.getApkContentsSigners()) {
-                try {
-                    StringBuilder hex = new StringBuilder();
-                    for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()))
-                        hex.append(String.format("%02x", b));
-                    out.add(hex.toString());
-                } catch (java.security.NoSuchAlgorithmException ignored) {
-                }
-            }
-            return out;
-        }
+        updater.checkAtLaunch();
     }
 
     @Override
@@ -903,7 +734,7 @@ public class MainActivity extends Activity {
         Menu settings = m.addSubMenu("ตั้งค่า ›");
         add(settings, "โหมดมืด", this::chooseDark);
         add(settings, "ค้นหาภาพตอนดูวิดีโอ", full::chooseVideoSearch);
-        add(settings, "เช็กอัปเดต (build " + installedVersion() + ")", () -> checkUpdate(true));
+        add(settings, "เช็กอัปเดต (build " + updater.installedVersion() + ")", () -> updater.checkUpdate(true));
         p.show();
     }
 
