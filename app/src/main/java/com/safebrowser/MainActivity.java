@@ -498,7 +498,7 @@ public class MainActivity extends Activity {
             String problem = problem(app, local == null ? null : Uri.parse(local).getPath(), prefs.getLong("updateBuild", 0));
             if (problem != null) {
                 dm.remove(id); // takes the file and its notification away
-                Toast.makeText(app, "ลบไฟล์อัปเดตทิ้งแล้ว เพราะ" + problem, Toast.LENGTH_LONG).show();
+                Toast.makeText(app, "ไฟล์อัปเดตไม่ถูกต้อง เลยลบทิ้งแล้ว: " + problem, Toast.LENGTH_LONG).show();
             }
             return true;
         }
