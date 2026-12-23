@@ -112,8 +112,18 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
+import static com.safebrowser.Hosts.baseDomain;
+import static com.safebrowser.Hosts.isGoogle;
+import static com.safebrowser.Hosts.isYouTube;
+import static com.safebrowser.Hosts.sameSite;
+import static com.safebrowser.Hosts.siteOf;
+import static com.safebrowser.Urls.HOME;
+import static com.safebrowser.Urls.cap;
+import static com.safebrowser.Urls.isWeb;
+import static com.safebrowser.Urls.noFragment;
+import static com.safebrowser.Urls.toUrl;
+
 public class MainActivity extends Activity {
-    private static final String HOME = "https://www.google.com/";
     private static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
     private static final int REQ_FILE = 1;
     private static final int REQ_IMAGE = 2;
@@ -202,9 +212,7 @@ public class MainActivity extends Activity {
     private boolean docStart; // WebView can add scripts at document start
     private String startScript, cleanScript; // see onCreate
     private boolean dark;
-    private final Set<String> adHosts = new HashSet<>();
-    // sites the user blocked by hand; read from the WebView network thread too
-    private final Set<String> userBlocked = ConcurrentHashMap.newKeySet();
+    private final BlockList lists = new BlockList();
     // host -> request count for the page each WebView is showing, filled from the network thread. It stays keyed
     // by WebView: the network thread can't read tabOf, the counts belong to the page in that WebView, and a
     // popup's counts carry over when it becomes a tab.
@@ -408,23 +416,23 @@ public class MainActivity extends Activity {
         findBar = findViewById(R.id.findbar);
         findText = findViewById(R.id.findtext);
         findCount = findViewById(R.id.findcount);
-        PublicSuffix.toAscii = MainActivity::uts46;
+        PublicSuffix.toAscii = Hosts::uts46;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(getResources().openRawResource(R.raw.adhosts)))) {
-            for (String line; (line = r.readLine()) != null; ) if (!line.trim().isEmpty() && !line.startsWith("#")) adHosts.add(PublicSuffix.normalize(line.trim()));
+            for (String line; (line = r.readLine()) != null; ) if (!line.trim().isEmpty() && !line.startsWith("#")) lists.ads.add(PublicSuffix.normalize(line.trim()));
         } catch (IOException ignored) {
         }
-        if (psl == null) {
+        if (Hosts.psl == null) {
             try (InputStream in = getResources().openRawResource(R.raw.public_suffix_list)) {
-                psl = PublicSuffix.load(in);
+                Hosts.psl = PublicSuffix.load(in);
             } catch (IOException ignored) {
             }
         }
         migrateHosts();
         JSONArray mine = load("blocklist");
-        for (int i = 0; i < mine.length(); i++) userBlocked.add(mine.optString(i));
-        blockInServiceWorkers(adHosts, userBlocked);
+        for (int i = 0; i < mine.length(); i++) lists.mine.add(mine.optString(i));
+        blockInServiceWorkers(lists.ads, lists.mine);
         docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
-        cleanScript = AD_CLEAN + "(" + new JSONArray(adHosts) + ")";
+        cleanScript = AD_CLEAN + "(" + new JSONArray(lists.ads) + ")";
         startScript = cleanScript + ";" + TOP_CHECK;
         thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
         tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
@@ -809,12 +817,6 @@ public class MainActivity extends Activity {
     private JSONArray savedTab(Tab t) {
         JSONArray a = new JSONArray().put(cap(urlOf(t), 8192)).put(cap(pageTitle(t), History.MAX_TEXT)).put(Long.toString(t.id, 36));
         return t.desktop ? a.put(true) : a;
-    }
-
-    static String cap(String s, int max) {
-        if (s.length() <= max) return s;
-        if (Character.isHighSurrogate(s.charAt(max - 1))) max--;
-        return s.substring(0, max);
     }
 
     private static String groupTitle(Group g) {
@@ -2210,8 +2212,8 @@ public class MainActivity extends Activity {
                 // since dropView and discard may have removed its map, and destroyed it, a moment before.
                 Map<String, Integer> seen = host == null ? null : requested.get(view);
                 if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);
-                if (!isAd(host, adHosts) && !isUserBlocked(host)) return null;
-                if (!isAd(host, adHosts) && firstAsk(view, host)) tellBlockedSoon(view); // see tellBlocked
+                if (!lists.isAd(host) && !isUserBlocked(host)) return null;
+                if (!lists.isAd(host) && firstAsk(view, host)) tellBlockedSoon(view); // see tellBlocked
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
 
@@ -2433,7 +2435,7 @@ public class MainActivity extends Activity {
         String host = u.getHost();
         if (!isWeb(u)) blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
         else if (isUserBlocked(host)) blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
-        else if (isAd(host, adHosts)) blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
+        else if (lists.isAd(host)) blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
         else {
             // the link a popup opened with is the user's pick, if it is the link under the finger; where it
             // bounces after that is not
@@ -2696,7 +2698,7 @@ public class MainActivity extends Activity {
         // back or forward onto a page that came from a form: the browser sends it again, and the user asked for that
         if (now.index < before.index || (now.index == before.index + 1 && now.size == before.size && url.equals(before.forward))) return;
         String host = Uri.parse(url).getHost();
-        if (isUserBlocked(host) || isAd(host, adHosts)) { // the request itself got an empty page (shouldInterceptRequest)
+        if (isUserBlocked(host) || lists.isAd(host)) { // the request itself got an empty page (shouldInterceptRequest)
             blocked((isUserBlocked(host) ? "เว็บที่คุณบล็อกไว้ (" : "ลิงก์โฆษณา (") + baseDomain(host) + ")");
             undoPost(view, tab, now.index);
             return;
@@ -2725,11 +2727,6 @@ public class MainActivity extends Activity {
         if (untouched.contains(tab)) leaveIfUntouched(tab);
         else if (view.canGoBack()) view.goBack();
         else view.loadUrl("about:blank");
-    }
-
-    private static String noFragment(String url) {
-        int hash = url.indexOf('#');
-        return hash < 0 ? url : url.substring(0, hash);
     }
 
     // alert, confirm, prompt and "leave this page?". Only the tab on screen shows them, at most DIALOGS_PER_PAGE per
@@ -2797,7 +2794,7 @@ public class MainActivity extends Activity {
         String host = Uri.parse(url).getHost();
         // Google's own search overlays look like full-screen layers; leave its pages alone
         if (!isGoogle(host)) view.evaluateJavascript(UNCOVER_AUTO, null);
-        if (host != null && (host.equals("youtube.com") || host.endsWith(".youtube.com"))) view.evaluateJavascript(SKIP_YT_ADS, null);
+        if (isYouTube(host)) view.evaluateJavascript(SKIP_YT_ADS, null);
     }
 
     // Characters that flip the direction of the text after them: "photo<RLO>gpj.apk" shows as "photokpa.jpg".
@@ -3403,19 +3400,19 @@ public class MainActivity extends Activity {
     // ---- user blacklist ----
 
     private boolean isUserBlocked(String host) {
-        return isAd(host, userBlocked);
+        return lists.isMine(host);
     }
 
     private void blockSite(String host) {
         if (host == null) return;
         String site = baseDomain(host);
-        userBlocked.add(site);
+        lists.mine.add(site);
         saveBlocked();
         toast("บล็อก " + site + " แล้ว จะไม่เปิดหรือเด้งมาอีก");
     }
 
     private void blockHost(String host) {
-        userBlocked.add(PublicSuffix.normalize(host));
+        lists.mine.add(PublicSuffix.normalize(host));
         saveBlocked();
         toast("บล็อก " + host + " แล้ว");
     }
@@ -3432,7 +3429,7 @@ public class MainActivity extends Activity {
         String[] rows = new String[hosts.size()];
         for (int i = 0; i < rows.length; i++) {
             String h = hosts.get(i);
-            String tag = isUserBlocked(h) ? "🚫 " : isAd(h, adHosts) ? "🛡 " : "";
+            String tag = isUserBlocked(h) ? "🚫 " : lists.isAd(h) ? "🛡 " : "";
             rows[i] = tag + h + "  (" + seen.get(h) + ")";
         }
         AlertDialog.Builder d = new AlertDialog.Builder(this)
@@ -3447,7 +3444,7 @@ public class MainActivity extends Activity {
                         .setPositiveButton("ตกลง", null).show();
                 return;
             }
-            if (isAd(h, adHosts)) {
+            if (lists.isAd(h)) {
                 toast("ลิสต์ในแอปบล็อกตัวนี้อยู่แล้ว");
                 return;
             }
@@ -3477,7 +3474,7 @@ public class MainActivity extends Activity {
 
     private void saveBlocked() {
         JSONArray a = new JSONArray();
-        for (String site : userBlocked) a.put(site);
+        for (String site : lists.mine) a.put(site);
         save("blocklist", a);
     }
 
@@ -3485,15 +3482,9 @@ public class MainActivity extends Activity {
     // saved some sites with their "www." (a block meant for abc.to was saved as www.abc.to) and kept upper case or
     // a trailing dot. Runs again whenever the bundled list changes, since a new list can move where a site starts.
     private void migrateHosts() {
-        String version = psl == null ? "" : psl.version;
+        String version = Hosts.psl == null ? "" : Hosts.psl.version;
         if (version.equals(prefs.getString("pslVersion", null))) return;
-        JSONArray old = load("blocklist"), hosts = new JSONArray();
-        Set<String> seen = new HashSet<>();
-        for (int i = 0; i < old.length(); i++) {
-            String h = PublicSuffix.normalize(old.optString(i).trim());
-            if (h.startsWith("www.") && baseDomain(h).equals(h.substring(4))) h = h.substring(4);
-            if (!h.isEmpty() && seen.add(h)) hosts.put(h);
-        }
+        JSONArray hosts = BlockList.migrate(load("blocklist"));
         JSONObject rules = hiddenRules(), bySite = new JSONObject();
         try {
             for (java.util.Iterator<String> keys = rules.keys(); keys.hasNext(); ) {
@@ -3515,14 +3506,14 @@ public class MainActivity extends Activity {
     }
 
     private void showBlocked() {
-        String[] sites = userBlocked.toArray(new String[0]);
+        String[] sites = lists.mine.toArray(new String[0]);
         java.util.Arrays.sort(sites);
         AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle("เว็บที่บล็อกไว้").setNegativeButton("ปิด", null);
         if (sites.length == 0) d.setMessage("ยังไม่ได้บล็อกเว็บไหน\n\nกดค้างที่ลิงก์แล้วเลือก \"บล็อกเว็บนี้\" หรือกด \"เพิ่มเอง\"");
         else d.setItems(sites, (dlg, i) -> new AlertDialog.Builder(this)
                 .setTitle("เลิกบล็อก " + sites[i] + "?")
                 .setPositiveButton("เลิกบล็อก", (x, y) -> {
-                    userBlocked.remove(sites[i]);
+                    lists.mine.remove(sites[i]);
                     saveBlocked();
                 })
                 .setNegativeButton("ยกเลิก", null)
@@ -3638,11 +3629,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static String siteOf(String url) {
-        String host = url == null ? null : Uri.parse(url).getHost();
-        return host == null ? "" : baseDomain(host);
-    }
-
     private JSONObject hiddenCache; // the "hidden" pref, parsed once
 
     private JSONObject hiddenRules() {
@@ -3724,7 +3710,7 @@ public class MainActivity extends Activity {
     private void tellBlocked(WebView view, String... more) {
         JSONArray hosts = new JSONArray();
         Map<String, Integer> seen = requested.get(view);
-        if (seen != null) for (String h : seen.keySet()) if (isUserBlocked(h) && !isAd(h, adHosts)) hosts.put(h);
+        if (seen != null) for (String h : seen.keySet()) if (isUserBlocked(h) && !lists.isAd(h)) hosts.put(h);
         for (String h : more) hosts.put(h);
         if (hosts.length() > 0) view.evaluateJavascript("window.__sbBad&&__sbBad(" + hosts + ")", null);
     }
@@ -4046,7 +4032,7 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebResourceRequest req) {
                 String host = req.getUrl().getHost();
-                if (!isAd(host, ads) && !isAd(host, mine)) return null;
+                if (!Hosts.listed(host, ads) && !Hosts.listed(host, mine)) return null;
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
         });
@@ -4060,71 +4046,4 @@ public class MainActivity extends Activity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
-    private static boolean isWeb(Uri u) {
-        return "http".equals(u.getScheme()) || "https".equals(u.getScheme());
-    }
-
-    static String toUrl(String input) {
-        String t = input.trim();
-        if (t.matches("(?i)https?://.*")) return t;
-        if (!t.contains(" ") && t.matches("[^/]+\\.[a-zA-Z]{2,}(/.*)?")) return "https://" + t;
-        return "https://www.google.com/search?q=" + Uri.encode(t);
-    }
-
-    static boolean isAd(String host, Set<String> list) {
-        if (host == null) return false;
-        // "popads.net." is the same host as "popads.net"; left as it is, its suffixes would match no entry
-        for (String h = PublicSuffix.normalize(host); ; h = h.substring(h.indexOf('.') + 1)) {
-            if (list.contains(h)) return true;
-            if (h.indexOf('.') < 0) return false;
-        }
-    }
-
-    // what follows "google." in each domain of https://www.google.com/supported_domains
-    private static final Set<String> GOOGLE_DOMAINS = new HashSet<>(java.util.Arrays.asList((
-            "com ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj com.bn com.bo "
-            + "com.br bs bt co.bw by com.bz ca cd cf cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm "
-            + "com.do dz com.ec ee com.eg es com.et fi com.fj fm fr ga ge gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr "
-            + "ht hu co.id ie co.il im co.in iq is it je com.jm jo co.jp co.ke com.kh ki kg co.kr com.kw kz la com.lb li lk "
-            + "co.ls lt lu lv com.ly co.ma md me mg mk ml com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni "
-            + "ne nl no com.np nr nu co.nz com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py com.qa ro ru "
-            + "rw com.sa com.sb sc se com.sg sh si sk com.sl sn so sm sr st com.sv td tg co.th com.tj tl tm tn to com.tr tt "
-            + "com.tw co.tz com.ua co.ug co.uk com.uy co.uz com.vc co.ve co.vi com.vn vu ws rs co.za co.zm co.zw cat").split(" ")));
-
-    // Google's own sites only; google.xyz.tv or google.github.io belong to someone else
-    static boolean isGoogle(String host) {
-        String site = baseDomain(host);
-        return site != null && site.startsWith("google.") && GOOGLE_DOMAINS.contains(site.substring(7));
-    }
-
-    static boolean sameSite(String a, String b) {
-        return a != null && b != null && baseDomain(a).equals(baseDomain(b));
-    }
-
-    // the Public Suffix List, read in onCreate; unit tests set it themselves
-    static volatile PublicSuffix psl;
-
-    // Unicode host to punycode the way Chromium does it: UTS #46, nontransitional (see PublicSuffix.toAscii)
-    static String uts46(String host) {
-        StringBuilder out = new StringBuilder();
-        android.icu.text.IDNA.Info info = new android.icu.text.IDNA.Info();
-        Uts46.IDNA.nameToASCII(host, out, info);
-        if (info.hasErrors()) throw new IllegalArgumentException("not a valid host: " + host);
-        return out.toString();
-    }
-
-    // loaded on first use, so the unit tests, which run without Android, never touch it
-    private static final class Uts46 {
-        static final android.icu.text.IDNA IDNA = android.icu.text.IDNA.getUTS46Instance(
-                android.icu.text.IDNA.NONTRANSITIONAL_TO_ASCII | android.icu.text.IDNA.NONTRANSITIONAL_TO_UNICODE);
-    }
-
-    // The registrable domain: news.sanook.co.th gives sanook.co.th, and a.github.io stays a.github.io because
-    // github.io hands out names to anyone. A host with none (an IP address, a bare suffix) stands for itself.
-    static String baseDomain(String host) {
-        String h = PublicSuffix.normalize(host);
-        PublicSuffix list = psl;
-        String site = list == null || h == null ? null : list.registrable(h);
-        return site != null ? site : h;
-    }
 }

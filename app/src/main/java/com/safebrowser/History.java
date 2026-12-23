@@ -68,7 +68,7 @@ final class History {
             JSONArray a = new JSONArray(json == null ? "[]" : json);
             for (int i = 0; i < a.length(); i++) {
                 JSONArray e = a.optJSONArray(i);
-                if (e != null) visits.add(new Visit(MainActivity.cap(e.optString(0), MAX_TEXT), MainActivity.cap(e.optString(1), MAX_TEXT), e.optLong(2, 0)));
+                if (e != null) visits.add(new Visit(Urls.cap(e.optString(0), MAX_TEXT), Urls.cap(e.optString(1), MAX_TEXT), e.optLong(2, 0)));
             }
         } catch (JSONException ignored) {
         }
@@ -87,7 +87,7 @@ final class History {
 
     void add(String title, String url) {
         if (!visits.isEmpty() && url.equals(visits.get(visits.size() - 1).url)) return;
-        visits.add(new Visit(MainActivity.cap(title, MAX_TEXT), MainActivity.cap(url, MAX_TEXT), System.currentTimeMillis()));
+        visits.add(new Visit(Urls.cap(title, MAX_TEXT), Urls.cap(url, MAX_TEXT), System.currentTimeMillis()));
         while (visits.size() > MAX) visits.remove(0);
         changed();
     }

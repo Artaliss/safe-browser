@@ -2,86 +2,81 @@ package com.safebrowser;
 
 import static org.junit.Assert.*;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.IDN;
+import java.util.Set;
+
+import org.json.JSONArray;
 
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 public class DomainTest {
     @BeforeClass public static void loadList() throws IOException {
-        // Gradle runs unit tests from the app folder; a plain java run from the project folder finds it too
-        File f = new File("src/main/res/raw/public_suffix_list.txt");
-        if (!f.exists()) f = new File("app/src/main/res/raw/public_suffix_list.txt");
-        try (InputStream in = new FileInputStream(f)) {
-            MainActivity.psl = PublicSuffix.load(in);
-        }
+        TestHosts.setUp();
     }
 
     @Test public void baseDomain() {
-        assertEquals("example.com", MainActivity.baseDomain("m.www.example.com"));
-        assertEquals("sanook.co.th", MainActivity.baseDomain("news.sanook.co.th"));
-        assertEquals("google.co.th", MainActivity.baseDomain("www.google.co.th"));
-        assertTrue(MainActivity.sameSite("a.example.com", "b.example.com"));
-        assertFalse(MainActivity.sameSite("example.com", "evil-ads.net"));
-        assertTrue(MainActivity.isGoogle("www.google.com"));
+        assertEquals("example.com", Hosts.baseDomain("m.www.example.com"));
+        assertEquals("sanook.co.th", Hosts.baseDomain("news.sanook.co.th"));
+        assertEquals("google.co.th", Hosts.baseDomain("www.google.co.th"));
+        assertTrue(Hosts.sameSite("a.example.com", "b.example.com"));
+        assertFalse(Hosts.sameSite("example.com", "evil-ads.net"));
+        assertTrue(Hosts.isGoogle("www.google.com"));
     }
 
     @Test public void isAd() {
         java.util.Set<String> list = java.util.Set.of("doubleclick.net", "popads.net");
-        assertTrue(MainActivity.isAd("doubleclick.net", list));
-        assertTrue(MainActivity.isAd("stats.g.doubleclick.net", list));
-        assertFalse(MainActivity.isAd("notdoubleclick.net", list));
-        assertFalse(MainActivity.isAd("example.com", list));
-        assertFalse(MainActivity.isAd(null, list));
+        assertTrue(Hosts.listed("doubleclick.net", list));
+        assertTrue(Hosts.listed("stats.g.doubleclick.net", list));
+        assertFalse(Hosts.listed("notdoubleclick.net", list));
+        assertFalse(Hosts.listed("example.com", list));
+        assertFalse(Hosts.listed(null, list));
     }
 
     // a trailing dot names the same host, so it must not slip past a block
     @Test public void trailingDotAndCase() {
         java.util.Set<String> list = java.util.Set.of("popads.net", "evil.com");
-        assertTrue(MainActivity.isAd("popads.net.", list));
-        assertTrue(MainActivity.isAd("cdn.popads.net.", list));
-        assertTrue(MainActivity.isAd("cdn.popads.net..", list));
-        assertTrue(MainActivity.isAd("EVIL.COM.", list));
-        assertTrue(MainActivity.isAd("WWW.Evil.Com", list));
-        assertFalse(MainActivity.isAd(".", list));
-        assertFalse(MainActivity.isAd("", list));
-        assertEquals("evil.com", MainActivity.baseDomain("www.evil.com."));
-        assertTrue(MainActivity.sameSite("evil.com.", "EVIL.com"));
+        assertTrue(Hosts.listed("popads.net.", list));
+        assertTrue(Hosts.listed("cdn.popads.net.", list));
+        assertTrue(Hosts.listed("cdn.popads.net..", list));
+        assertTrue(Hosts.listed("EVIL.COM.", list));
+        assertTrue(Hosts.listed("WWW.Evil.Com", list));
+        assertFalse(Hosts.listed(".", list));
+        assertFalse(Hosts.listed("", list));
+        assertEquals("evil.com", Hosts.baseDomain("www.evil.com."));
+        assertTrue(Hosts.sameSite("evil.com.", "EVIL.com"));
         assertEquals("popads.net", PublicSuffix.normalize("PopAds.NET."));
     }
 
     @Test public void publicSuffixList() {
         // the old guess kept a third label for any 2-letter TLD under a short name, so www.abc.to was its own site
-        assertEquals("abc.to", MainActivity.baseDomain("www.abc.to"));
-        assertEquals("xyz.tv", MainActivity.baseDomain("google.xyz.tv"));
+        assertEquals("abc.to", Hosts.baseDomain("www.abc.to"));
+        assertEquals("xyz.tv", Hosts.baseDomain("google.xyz.tv"));
         // github.io hands out names to anyone, so each one is a site of its own
-        assertEquals("a.github.io", MainActivity.baseDomain("a.github.io"));
-        assertFalse(MainActivity.sameSite("a.github.io", "b.github.io"));
-        assertTrue(MainActivity.sameSite("x.a.github.io", "a.github.io"));
-        assertEquals("example.com.au", MainActivity.baseDomain("www.example.com.au"));
-        assertEquals("bbc.co.uk", MainActivity.baseDomain("news.bbc.co.uk"));
+        assertEquals("a.github.io", Hosts.baseDomain("a.github.io"));
+        assertFalse(Hosts.sameSite("a.github.io", "b.github.io"));
+        assertTrue(Hosts.sameSite("x.a.github.io", "a.github.io"));
+        assertEquals("example.com.au", Hosts.baseDomain("www.example.com.au"));
+        assertEquals("bbc.co.uk", Hosts.baseDomain("news.bbc.co.uk"));
         // no registrable domain: the host stands for itself
-        assertEquals("co.th", MainActivity.baseDomain("co.th"));
-        assertEquals("192.168.1.10", MainActivity.baseDomain("192.168.1.10"));
-        assertEquals("localhost", MainActivity.baseDomain("localhost"));
-        assertNull(MainActivity.baseDomain(null));
+        assertEquals("co.th", Hosts.baseDomain("co.th"));
+        assertEquals("192.168.1.10", Hosts.baseDomain("192.168.1.10"));
+        assertEquals("localhost", Hosts.baseDomain("localhost"));
+        assertNull(Hosts.baseDomain(null));
         // the user's list is stored as punycode
-        assertEquals("xn--o3cw4h.com", MainActivity.baseDomain("www.ไทย.com"));
+        assertEquals("xn--o3cw4h.com", Hosts.baseDomain("www.ไทย.com"));
     }
 
     @Test public void isGoogle() {
-        assertTrue(MainActivity.isGoogle("www.google.co.th"));
-        assertTrue(MainActivity.isGoogle("lens.google.com"));
-        assertTrue(MainActivity.isGoogle("www.google.com."));
-        assertFalse(MainActivity.isGoogle("google.xyz.tv"));
-        assertFalse(MainActivity.isGoogle("google.github.io"));
-        assertFalse(MainActivity.isGoogle("google.evil.com"));
-        assertFalse(MainActivity.isGoogle("google.com.evil.net"));
-        assertFalse(MainActivity.isGoogle(null));
+        assertTrue(Hosts.isGoogle("www.google.co.th"));
+        assertTrue(Hosts.isGoogle("lens.google.com"));
+        assertTrue(Hosts.isGoogle("www.google.com."));
+        assertFalse(Hosts.isGoogle("google.xyz.tv"));
+        assertFalse(Hosts.isGoogle("google.github.io"));
+        assertFalse(Hosts.isGoogle("google.evil.com"));
+        assertFalse(Hosts.isGoogle("google.com.evil.net"));
+        assertFalse(Hosts.isGoogle(null));
         // every domain Google lists for itself is a site of its own under the list, so none is missed
         for (String d : ("com ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj "
                 + "com.bn com.bo com.br bs bt co.bw by com.bz ca cd cf cg ch ci co.ck cl cm cn com.co co.cr com.cu cv "
@@ -92,7 +87,7 @@ public class DomainTest {
                 + "com.pk pl pn com.pr ps pt com.py com.qa ro ru rw com.sa com.sb sc se com.sg sh si sk com.sl sn so sm sr "
                 + "st com.sv td tg co.th com.tj tl tm tn to com.tr tt com.tw co.tz com.ua co.ug co.uk com.uy co.uz com.vc "
                 + "co.ve co.vi com.vn vu ws rs co.za co.zm co.zw cat").split(" "))
-            assertTrue(d, MainActivity.isGoogle("www.google." + d));
+            assertTrue(d, Hosts.isGoogle("www.google." + d));
     }
 
     // tests/test_psl.txt from https://github.com/publicsuffix/list (public domain); null means "no registrable domain"
@@ -180,6 +175,44 @@ public class DomainTest {
     // the app works on punycode, so a Unicode answer is compared in that form
     private static void check(String host, String expected) {
         String want = expected == null ? null : IDN.toASCII(expected, IDN.ALLOW_UNASSIGNED);
-        assertEquals(String.valueOf(host), want, MainActivity.psl.registrable(host));
+        assertEquals(String.valueOf(host), want, Hosts.psl.registrable(host));
+    }
+
+    @Test public void siteOf() {
+        assertEquals("sanook.co.th", Hosts.siteOf("https://news.sanook.co.th/a?b=c#d"));
+        assertEquals("example.com", Hosts.siteOf("http://user@WWW.Example.COM:8080/"));
+        assertEquals("", Hosts.siteOf("about:blank"));
+        assertEquals("", Hosts.siteOf(null));
+    }
+
+    @Test public void isYouTube() {
+        assertTrue(Hosts.isYouTube("youtube.com"));
+        assertTrue(Hosts.isYouTube("m.youtube.com"));
+        assertFalse(Hosts.isYouTube("notyoutube.com"));
+        assertFalse(Hosts.isYouTube("youtube.com.evil.net"));
+        assertFalse(Hosts.isYouTube(null));
+    }
+
+    // the user's list and the app's are checked apart: some code needs to know which one blocked a host
+    @Test public void blockList() {
+        BlockList b = new BlockList();
+        b.ads.add("doubleclick.net");
+        b.mine.add("badsite.com");
+        assertTrue(b.isAd("ad.doubleclick.net"));
+        assertFalse(b.isMine("ad.doubleclick.net"));
+        assertTrue(b.isMine("www.badsite.com."));
+        assertFalse(b.isAd("www.badsite.com"));
+        assertTrue(b.blocks("doubleclick.net"));
+        assertTrue(b.blocks("BADSITE.com"));
+        assertFalse(b.blocks("example.com"));
+        assertFalse(b.blocks(null));
+    }
+
+    // block lists saved before the Public Suffix List came in
+    @Test public void migrateBlockList() {
+        JSONArray old = new JSONArray().put("www.abc.to").put("ABC.to.").put(" Evil.com ").put("www.co.th").put("")
+                .put("news.www.example.com").put("www.ไทย.com");
+        assertEquals(new JSONArray().put("abc.to").put("evil.com").put("www.co.th").put("news.www.example.com")
+                .put("xn--o3cw4h.com").toString(), BlockList.migrate(old).toString());
     }
 }
