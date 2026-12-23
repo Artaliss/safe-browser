@@ -58,7 +58,7 @@ final class Switcher {
 
     private void confirmCloseAll() {
         new AlertDialog.Builder(act)
-                .setTitle(act.getString(R.string.close_all_ask, act.tabs.allTabs().size()))
+                .setTitle(act.getString(R.string.close_all_ask, String.valueOf(act.tabs.allTabs().size())))
                 .setMessage(R.string.close_all_note)
                 .setPositiveButton(R.string.close_all_confirm, (d, w) -> act.tabs.closeAllTabs())
                 .setNegativeButton(R.string.cancel, null)
@@ -82,7 +82,7 @@ final class Switcher {
         g.tabs.addAll(picked);
         act.tabs.entries.add(Math.min(at, act.tabs.entries.size()), g);
         setSelecting(false);
-        act.toast(act.getString(R.string.group_made, picked.size()));
+        act.toast(act.getString(R.string.group_made, String.valueOf(picked.size())));
     }
 
     // t is the tab the menu was opened for; a popup that lands meanwhile becomes cur instead
@@ -255,11 +255,11 @@ final class Switcher {
         int total = act.tabs.allTabs().size();
         tabCount.setText(String.valueOf(total));
         selected.retainAll(act.tabs.entries);
-        switcherTitle.setText(selecting ? act.getString(R.string.selected_count, selected.size()) : act.getString(R.string.tab_count_title, total));
+        switcherTitle.setText(selecting ? act.getString(R.string.selected_count, String.valueOf(selected.size())) : act.getString(R.string.tab_count_title, String.valueOf(total)));
         groupSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
         if (openGroup != null && !act.tabs.entries.contains(openGroup)) dropGroupSheet();
         if (openGroup != null) {
-            groupName.setHint(act.getString(R.string.group_tab_count, openGroup.tabs.size()));
+            groupName.setHint(act.getString(R.string.group_tab_count, String.valueOf(openGroup.tabs.size())));
             groupDot.setBackground(circle(openGroup.color));
         }
         refreshCards();

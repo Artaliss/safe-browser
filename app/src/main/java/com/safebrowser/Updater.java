@@ -80,7 +80,7 @@ final class Updater {
                 String notes = rel.optString("body");
                 act.onUi(() -> {
                     if (latest > installedVersion() && apk.startsWith(DOWNLOAD_PREFIX)) offerUpdate(latest, apk, notes);
-                    else if (manual) act.toast(act.getString(R.string.update_latest, installedVersion()));
+                    else if (manual) act.toast(act.getString(R.string.update_latest, String.valueOf(installedVersion())));
                 });
             } catch (IOException | JSONException | RuntimeException e) {
                 if (manual) act.onUi(() -> act.toast(act.getString(R.string.update_check_failed, e.getMessage())));
@@ -90,7 +90,7 @@ final class Updater {
 
     private void offerUpdate(long build, String apk, String notes) {
         new AlertDialog.Builder(act)
-                .setTitle(act.getString(R.string.update_available, build))
+                .setTitle(act.getString(R.string.update_available, String.valueOf(build)))
                 .setMessage(notes.isEmpty() ? act.getString(R.string.update_ask) : notes)
                 .setPositiveButton(R.string.update, (d, w) -> downloadUpdate(build, apk))
                 .setNegativeButton(R.string.update_later, null)

@@ -136,14 +136,14 @@ final class Menus {
                 n -> act.toast("0".equals(n) ? act.getString(R.string.uncover_none) : act.getString(R.string.uncover_done, n))));
         add(ads, act.getString(R.string.menu_pick_ad), act.picker::startPicker);
         int hidden = act.hider.hiddenFor(act.web.getUrl()).length();
-        if (hidden > 0) add(ads, act.getString(R.string.menu_hidden, hidden), act.hider::showHidden);
+        if (hidden > 0) add(ads, act.getString(R.string.menu_hidden, String.valueOf(hidden)), act.hider::showHidden);
         add(ads, act.getString(R.string.menu_requested), act.blockDialogs::showRequested);
         add(ads, act.getString(R.string.blocked_title), act.blockDialogs::showBlocked);
 
         Menu settings = m.addSubMenu(act.getString(R.string.menu_settings));
         add(settings, act.getString(R.string.dark_mode), this::chooseDark);
         add(settings, act.getString(R.string.menu_video_search), act.full::chooseVideoSearch);
-        add(settings, act.getString(R.string.menu_check_update, act.updater.installedVersion()), () -> act.updater.checkUpdate(true));
+        add(settings, act.getString(R.string.menu_check_update, String.valueOf(act.updater.installedVersion())), () -> act.updater.checkUpdate(true));
         p.show();
     }
 

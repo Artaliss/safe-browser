@@ -17,7 +17,7 @@
     <string name="bookmarks">บุ๊กมาร์ก</string>
     <string name="add_to_group">เพิ่มแท็บลงในกลุ่ม</string>
     <string name="new_tab">แท็บใหม่</string>
-    <string name="group_tab_count">%1$d แท็บ</string>
+    <string name="group_tab_count">%1$s แท็บ</string>
     <string name="group_color">สีของกลุ่ม</string>
 
     <!-- Buttons and hints on the main screen (main.xml): address bar, find bar, switcher, group bar -->
@@ -37,8 +37,8 @@
 
     <!-- Tabs, groups and the tab switcher -->
     <string name="group_dropped">รวมเป็นกลุ่มแล้ว แตะการ์ดกลุ่มเพื่อตั้งชื่อ</string>
-    <string name="tab_count_title">แท็บ %1$d</string>
-    <string name="selected_count">เลือกแล้ว %1$d</string>
+    <string name="tab_count_title">แท็บ %1$s</string>
+    <string name="selected_count">เลือกแล้ว %1$s</string>
     <string name="group_close">ปิดกลุ่ม</string>
     <string name="group_ungroup">ยกเลิกการจัดกลุ่ม</string>
     <string name="group_recolor">เปลี่ยนสี</string>
@@ -48,11 +48,11 @@
     <string name="select_title">จัดกลุ่มแท็บ</string>
     <string name="select_cancel">ยกเลิกการเลือก</string>
     <string name="group_new">＋ กลุ่มใหม่</string>
-    <string name="group_made">จัด %1$d แท็บเป็นกลุ่มแล้ว</string>
+    <string name="group_made">จัด %1$s แท็บเป็นกลุ่มแล้ว</string>
     <string name="group_pick_two">เลือกอย่างน้อย 2 แท็บ</string>
     <string name="close_all_confirm">ปิดทั้งหมด</string>
     <string name="close_all_note">ปิดแล้วเปิดคืนไม่ได้</string>
-    <string name="close_all_ask">ปิดแท็บทั้งหมด %1$d แท็บ?</string>
+    <string name="close_all_ask">ปิดแท็บทั้งหมด %1$s แท็บ?</string>
     <string-array name="group_colors"> <!-- in the order of Group.COLORS -->
         <item>เทา</item>
         <item>น้ำเงิน</item>
@@ -73,11 +73,11 @@
     <string name="dark_system">ตามระบบ</string>
     <string name="dark_mode">โหมดมืด</string>
     <string name="translate_title">แปลหน้านี้เป็น</string>
-    <string name="menu_check_update">เช็กอัปเดต (build %1$d)</string>
+    <string name="menu_check_update">เช็กอัปเดต (build %1$s)</string>
     <string name="menu_video_search">ค้นหาภาพตอนดูวิดีโอ</string>
     <string name="menu_settings">ตั้งค่า ›</string>
     <string name="menu_requested">เว็บที่หน้านี้โหลด (หาตัวโฆษณา)</string>
-    <string name="menu_hidden">โฆษณาที่ซ่อนในเว็บนี้ (%1$d)</string>
+    <string name="menu_hidden">โฆษณาที่ซ่อนในเว็บนี้ (%1$s)</string>
     <string name="menu_pick_ad">แตะเลือกโฆษณาที่จะซ่อน</string>
     <string name="uncover_done">เอาออกแล้ว %1$s ชิ้น</string>
     <string name="uncover_none">ไม่เจออะไรบังจอ</string>
@@ -210,15 +210,15 @@
     <string name="update_later">ไว้ทีหลัง</string>
     <string name="update">อัปเดต</string>
     <string name="update_ask">อัปเดตเลยไหม</string>
-    <string name="update_available">มีเวอร์ชันใหม่ (build %1$d)</string>
+    <string name="update_available">มีเวอร์ชันใหม่ (build %1$s)</string>
     <string name="update_check_failed">เช็กอัปเดตไม่ได้: %1$s</string>
-    <string name="update_latest">เป็นเวอร์ชันล่าสุดแล้ว (build %1$d)</string>
+    <string name="update_latest">เป็นเวอร์ชันล่าสุดแล้ว (build %1$s)</string>
     <string name="update_no_apk">รีลีสล่าสุดไม่มีไฟล์ %1$s</string>
     <string name="update_debug">บิลด์ทดสอบไม่เช็กอัปเดต</string>
     <string name="update_other_key">เซ็นด้วยกุญแจคนละดอกกับแอปที่ติดตั้งอยู่</string>
     <string name="update_no_signature">อ่านลายเซ็นไม่ได้</string>
     <string name="update_no_own_signature">อ่านลายเซ็นของแอปที่ติดตั้งอยู่ไม่ได้</string>
-    <string name="update_wrong_build">เป็น build %1$d ไม่ใช่ build %2$d</string>
+    <string name="update_wrong_build">เป็น build %1$s ไม่ใช่ build %2$s</string>
     <string name="update_other_app">เป็นแอปอื่น (%1$s)</string>
     <string name="update_not_apk">เปิดเป็นแอปไม่ได้</string>
     <string name="update_bad_file">ไฟล์อัปเดตไม่ถูกต้อง เลยลบทิ้งแล้ว: %1$s</string>

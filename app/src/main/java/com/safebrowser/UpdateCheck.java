@@ -58,7 +58,7 @@ public class UpdateCheck extends BroadcastReceiver {
         PackageInfo apk = path == null ? null : pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES);
         if (apk == null) return app.getString(R.string.update_not_apk);
         if (!app.getPackageName().equals(apk.packageName)) return app.getString(R.string.update_other_app, apk.packageName);
-        if (apk.getLongVersionCode() != build) return app.getString(R.string.update_wrong_build, apk.getLongVersionCode(), build);
+        if (apk.getLongVersionCode() != build) return app.getString(R.string.update_wrong_build, String.valueOf(apk.getLongVersionCode()), String.valueOf(build));
         Set<String> mine;
         try {
             mine = signers(pm.getPackageInfo(app.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES));
