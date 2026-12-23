@@ -140,8 +140,8 @@ final class Tabs {
         else {
             // Out of sight it waits asleep for a loading slot. A burst of links opened in the background would
             // otherwise all load at once in the one renderer.
-            act.loadQueue.add(t);
-            act.restSoon(); // restTabs starts it once a slot is free (see pumpLoads)
+            act.life.loadQueue.add(t);
+            act.life.restSoon(); // restTabs starts it once a slot is free (see pumpLoads)
             act.updateTabUi();
             return t;
         }
@@ -162,7 +162,7 @@ final class Tabs {
             openedFrom.remove(t);
         }
         act.cur = t;
-        act.wake(t); // a sleeping tab gets its WebView here
+        act.life.wake(t); // a sleeping tab gets its WebView here
         act.web = t.view;
         act.frame.removeAllViews();
         act.frame.addView(act.web);
@@ -194,11 +194,11 @@ final class Tabs {
         openedFrom.values().removeIf(o -> o == t); // tabs it opened become kept tabs, since back can't return to it
         act.selected.remove(t);
         dropView(t);
-        act.recent.remove(t);
-        act.busy.remove(t);
-        act.loadQueue.remove(t);
-        act.restSoon(); // if it was loading out of sight, a queued tab can take its slot
-        if (t == act.shown) act.shown = null;
+        act.life.recent.remove(t);
+        act.life.busy.remove(t);
+        act.life.loadQueue.remove(t);
+        act.life.restSoon(); // if it was loading out of sight, a queued tab can take its slot
+        if (t == act.life.shown) act.life.shown = null;
         if (t == act.cur) {
             act.cur = null;
             act.web = null;
@@ -236,10 +236,10 @@ final class Tabs {
         act.selected.clear();
         openedFrom.clear();
         act.lensExact.clear();
-        act.recent.clear();
-        act.busy.clear();
-        act.loadQueue.clear();
-        act.cur = act.shown = null;
+        act.life.recent.clear();
+        act.life.busy.clear();
+        act.life.loadQueue.clear();
+        act.cur = act.life.shown = null;
         act.web = null;
         newTab(HOME);
         act.hideSwitcher();

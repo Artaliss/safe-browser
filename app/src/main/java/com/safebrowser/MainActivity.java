@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
         r.run();
     }, "io"));
     private boolean docStart; // WebView can add scripts at document start
-    private Scripts scripts; // what the app puts into pages, from res/raw
+    Scripts scripts; // what the app puts into pages, from res/raw
     private String startScript, cleanScript; // see onCreate
     private boolean dark;
     private final BlockList lists = new BlockList();
@@ -181,8 +181,9 @@ public class MainActivity extends Activity {
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
     // this activity; the work starts in onCreate.
     final Tabs tabs = new Tabs(this);
+    final TabLife life = new TabLife(this);
 
-    private final Handler ui = new Handler(Looper.getMainLooper());
+    final Handler ui = new Handler(Looper.getMainLooper());
     // WebViews that follow a link's hops out of sight before anything is shown (see openPopup and checkJump)
     private final Map<WebView, Pending> pending = new HashMap<>();
     // popup tabs the user has not touched yet; one that jumps to a blocked site gets closed
@@ -208,7 +209,7 @@ public class MainActivity extends Activity {
     // Loads the app starts itself (address bar, bookmarks, a link from another app, a tab coming back, a jump the user
     // approved) are the user's pick, so their server redirects need no question. Trust ends when a page commits, when
     // the load is blocked or turns out to be a download, or when the page sends a form (the network thread sees that).
-    private final Set<WebView> appLoads = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    final Set<WebView> appLoads = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     // what was under the finger in each tab's last touch (see noteFingerTarget)
     private final Map<Tab, Finger> fingers = new WeakHashMap<>();
     private static final long FINGER_MS = 3000; // how long after the finger lifts a tap still explains a navigation
@@ -251,7 +252,7 @@ public class MainActivity extends Activity {
         // a tab left blank after its renderer kept dying has no page to ask, so it can always be pulled
         pull.setOnChildScrollUpCallback((p, child) -> web == null || (!cur.blank && (web.getScrollY() > 0 || !pullOk)));
         pull.setOnRefreshListener(() -> {
-            if (cur.blank) fill(cur); // the user asked to try again
+            if (cur.blank) life.fill(cur); // the user asked to try again
             else web.reload();
         });
         fullscreen = findViewById(R.id.fullscreen);
@@ -501,15 +502,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        inBackground = false;
-        if (cur != null) wake(cur); // blank if it was just restored, or its renderer died while the app was away
-        restSoon(); // tabs that were due to sleep while the app was away
+        life.inBackground = false;
+        if (cur != null) life.wake(cur); // blank if it was just restored, or its renderer died while the app was away
+        life.restSoon(); // tabs that were due to sleep while the app was away
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        inBackground = true;
+        life.inBackground = true;
         tabs.saveTabs();
         if (history != null) history.flush();
         thumbs.flush(); // so the cards still have pictures if Android ends the app in the background
@@ -526,14 +527,14 @@ public class MainActivity extends Activity {
             web.pauseTimers(); // for every WebView in the app
         }
         for (Map.Entry<WebView, Pending> e : new ArrayList<>(pending.entrySet())) if (e.getValue().popup) discard(e.getKey());
-        sleepOtherTabs();
+        life.sleepOtherTabs();
     }
 
     // Busy pages and the KEEP_LIVE tabs used last give their memory back too; the tab on screen stays.
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        sleepOtherTabs();
+        life.sleepOtherTabs();
         // leaving the screen alone is no shortage; the switcher reads snapshots back from disk when it needs them
         if (level != TRIM_MEMORY_UI_HIDDEN) trimThumbnails();
     }
@@ -595,61 +596,6 @@ public class MainActivity extends Activity {
         p.recycle();
     }
 
-    // until onResume a tab that should wake waits, so a renderer Android just killed isn't refilled in the background
-    private boolean inBackground = true;
-    // Besides the tab on screen, the KEEP_LIVE tabs used last stay loaded (paused), so flipping between a few
-    // tabs, or closing a link's tab to get back to the one that opened it, doesn't reload. Other tabs go to
-    // sleep and give up their WebView (see restTabs and sleepTab).
-    private static final int KEEP_LIVE = 3;
-    // A page past KEEP_LIVE that holds typed text or a video position stays loaded until memory runs low or the
-    // app leaves the screen. Newer Android versions stop telling a foreground app that memory is low, so past
-    // this many such pages the oldest one sleeps anyway.
-    private static final int MAX_BUSY = 3;
-    // Tabs opened out of sight load this many at a time; the rest wait asleep (see pumpLoads). Each keeps its
-    // WebView until its page finishes, or until LOAD_MS has passed.
-    private static final int LOADS_AT_ONCE = 2;
-    private static final long LOAD_MS = 30_000;
-    // a tab on screen whose renderer dies again this soon after the last such reload stays blank (see rebuildTab)
-    private static final long CRASH_LOOP_MS = 10_000;
-    Tab shown; // the tab wake() last brought on screen
-    final List<Tab> recent = new ArrayList<>(); // tabs the user left, most recent first; at most KEEP_LIVE
-    final List<Tab> busy = new ArrayList<>(); // pages kept for typed text or a video position, oldest first
-    final List<Tab> loadQueue = new ArrayList<>(); // tabs opened out of sight still waiting to load, oldest first
-    private final Runnable rest = this::restTabs;
-
-    // Runs whenever a tab comes on screen; the tab shown before it pauses (see leaveTab). A tab without a
-    // WebView gets one here and loads its page, unless the app is in the background or the tab is held.
-    void wake(Tab t) {
-        if (t != shown) leaveTab(shown);
-        shown = t;
-        recent.remove(t); // back among them once the user moves on (see leaveTab)
-        busy.remove(t);
-        t.asking = t.idle = false; // its page is asked again, if need be, once it is off screen
-        if (t.view == null) {
-            tabs.attach(t, createWebView());
-            if (t.desktop) tabs.applyDesktop(t);
-            t.blank = true;
-        }
-        t.view.onResume(); // it was paused if the user left it a moment ago
-        if (!inBackground && !t.held) fill(t);
-    }
-
-    // Loads a blank tab's page. Like Chrome's session restore it takes the cached copy when there is one, and
-    // the back history and scroll when they were kept; onPageFinished puts the cache mode back to normal.
-    private void fill(Tab t) {
-        t.held = false;
-        if (!t.blank) return;
-        String url = tabs.urlOf(t);
-        t.blank = false;
-        // a tab opened out of sight that never got its turn to load holds a new link, not a page to restore
-        if (!loadQueue.remove(t)) t.view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
-        Bundle state = t.state;
-        t.state = null;
-        appLoads.add(t.view); // the tab's own page, so its redirects are trusted like any load of the app's
-        // a bundle can restore an empty history, which loads nothing
-        if (state == null || t.view.restoreState(state) == null || t.view.copyBackForwardList().getSize() == 0) t.view.loadUrl(url);
-    }
-
     private void confirmCloseAll() {
         new AlertDialog.Builder(this)
                 .setTitle("ปิดแท็บทั้งหมด " + tabs.allTabs().size() + " แท็บ?")
@@ -659,149 +605,8 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    // All tabs share one renderer process. When Android kills it (often while the app is in the background)
-    // every WebView that used it is dead, and leaving that unhandled makes WebView kill the whole app, which
-    // then cold-starts. A dead tab goes to sleep instead, keeping its back history and scroll, and only the
-    // tab on screen gets a fresh WebView and loads again. When that tab's renderer dies again within
-    // CRASH_LOOP_MS of such a reload, reloading once more would most likely end the same way, so the tab
-    // stays blank until the user pulls down or comes back to it.
-    private void rebuildTab(WebView dead, boolean crashed) {
-        Tab t = tabs.tabOf.get(dead);
-        if (t == null || !tabs.allTabs().contains(t)) { // not a tab, or already closed
-            tabs.tabOf.remove(dead);
-            if (dead.getParent() != null) ((ViewGroup) dead.getParent()).removeView(dead);
-            dead.destroy();
-            return;
-        }
-        if (t != cur) {
-            sleepTab(t);
-            return;
-        }
-        exitFullscreen();
-        sleepTab(t);
-        long now = android.os.SystemClock.uptimeMillis();
-        // a death in the background is Android reclaiming memory, not the page, so it never counts as a repeat
-        boolean again = !inBackground && t.rebuiltAt != 0 && now - t.rebuiltAt < CRASH_LOOP_MS;
-        t.rebuiltAt = inBackground ? 0 : now; // in the background it reloads only at onResume, maybe much later
-        if (again) t.held = true;
-        barsTab = null; // the reloaded page gets its bars back, as after a tab switch
-        tabs.select(t);
-        if (again) toast("หน้าเว็บนี้ค้างซ้ำอีก เลยหยุดโหลดไว้ ดึงหน้าลงเพื่อลองใหม่");
-        else if (crashed && !t.held) toast("หน้าเว็บนี้ค้างจนปิดไป เลยโหลดให้ใหม่");
-    }
-
-    // The tab keeps its url, title, favicon and back history, and its WebView is destroyed so the page and its
-    // memory go. It loads again when shown (see wake), and its switcher card keeps the last snapshot.
-    private void sleepTab(Tab t) {
-        WebView v = t.view;
-        if (v == null) return;
-        if (!t.blank) { // a blank tab still has everything it had before it got the WebView
-            t.url = tabs.urlOf(t);
-            t.title = Tabs.pageTitle(t);
-            t.icon = smallIcon(v.getFavicon());
-            Bundle state = new Bundle();
-            t.state = v.saveState(state) != null ? state : null; // the history lives outside the renderer, so it survives
-        }
-        busy.remove(t);
-        t.asking = t.idle = false;
-        t.loadingUntil = 0;
-        tabs.dropView(t);
-    }
-
-    // The user moved off this tab: its video, sound and animations stop now, and it becomes the most recent of
-    // the KEEP_LIVE tabs that stay loaded. The one it pushes out of them may sleep (see restTabs).
-    private void leaveTab(Tab t) {
-        if (t == null || t.view == null || !tabs.allTabs().contains(t)) return; // closed, or asleep already
-        t.held = false; // coming back to it is a new try
-        t.view.onPause();
-        recent.remove(t);
-        recent.add(0, t);
-        while (recent.size() > KEEP_LIVE) recent.remove(KEEP_LIVE);
-        restSoon();
-    }
-
-    // Puts every tab but the one on screen to sleep, busy pages included, when the app leaves the screen or memory
-    // runs low. The page that opened the tab on screen stays, as in restTabs. Loads cut short go back in the queue.
-    private void sleepOtherTabs() {
-        long now = android.os.SystemClock.uptimeMillis();
-        Tab opener = tabs.openedFrom.get(cur);
-        List<Tab> cut = new ArrayList<>();
-        for (Tab t : tabs.allTabs()) {
-            if (t == cur || t == opener || t.view == null) continue;
-            if (now < t.loadingUntil) cut.add(t);
-            sleepTab(t);
-        }
-        loadQueue.addAll(0, cut);
-    }
-
-    void restSoon() {
-        ui.removeCallbacks(rest);
-        ui.post(rest); // never from inside select() or a WebView callback, which may still use the tab
-    }
-
-    // Puts tabs that hold a WebView to sleep, except the one on screen and these: the KEEP_LIVE tabs used last;
-    // the page that opened the tab on screen, since a sign-in or payment popup may still post back to it; a
-    // tab opened out of sight until its page finishes; a tab whose jump is still followed out of sight, since
-    // land() loads the result into it; and a page that would lose typed text or a video position (see
-    // askBusy). Then it starts queued loads. Nothing sleeps while the app is in the background; onStop has
-    // done that already, and onResume runs this again.
-    private void restTabs() {
-        if (inBackground) return;
-        long now = android.os.SystemClock.uptimeMillis(), next = Long.MAX_VALUE;
-        Tab opener = tabs.openedFrom.get(cur);
-        for (Tab t : tabs.allTabs()) {
-            if (t == cur || t.view == null || t == opener || recent.contains(t) || busy.contains(t)) continue;
-            if (now < t.loadingUntil) next = Math.min(next, t.loadingUntil - now);
-            else if (checking(t)) next = Math.min(next, 5000);
-            else if (t.idle || t.blank) sleepTab(t);
-            else if (!t.asking) askBusy(t);
-        }
-        if (pumpLoads()) next = Math.min(next, LOAD_MS);
-        if (next < Long.MAX_VALUE) ui.postDelayed(rest, next);
-    }
-
-    // Asks the page whether sleep would lose anything. A busy page stays loaded until onStop or onTrimMemory;
-    // past MAX_BUSY of them, the oldest sleeps. Scripts in iframes aren't asked, so a video in an embedded
-    // player doesn't count.
-    private void askBusy(Tab t) {
-        WebView v = t.view;
-        t.asking = true;
-        v.evaluateJavascript(scripts.busy, r -> {
-            if (t.view != v || !t.asking) return; // asleep, closed or back on screen since
-            t.asking = false;
-            if ("true".equals(r)) {
-                busy.add(t);
-                if (busy.size() > MAX_BUSY) sleepTab(busy.get(0));
-            } else t.idle = true;
-            restSoon();
-        });
-    }
-
-    // Starts queued tabs, oldest first, while fewer than LOADS_AT_ONCE tabs load out of sight. True if it started one.
-    private boolean pumpLoads() {
-        long now = android.os.SystemClock.uptimeMillis();
-        int running = 0;
-        for (Tab t : tabs.allTabs()) if (t != cur && t.view != null && now < t.loadingUntil) running++;
-        boolean started = false;
-        for (int i = 0; i < loadQueue.size() && running < LOADS_AT_ONCE; ) {
-            Tab t = loadQueue.get(i);
-            if (t == cur || t.view != null) { // has a WebView already, so fill() loads it once it is on screen
-                i++;
-                continue;
-            }
-            loadQueue.remove(i);
-            tabs.attach(t, createWebView());
-            if (t.desktop) tabs.applyDesktop(t);
-            t.loadingUntil = now + LOAD_MS;
-            t.view.loadUrl(tabs.urlOf(t));
-            running++;
-            started = true;
-        }
-        return started;
-    }
-
     // a hidden WebView is following where this tab is being sent (see checkJump)
-    private boolean checking(Tab tab) {
+    boolean checking(Tab tab) {
         for (Pending p : pending.values()) if (!p.popup && p.opener == tab) return true;
         return false;
     }
@@ -1077,18 +882,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    // The strip draws favicons 20dp wide, so a sleeping tab keeps one no bigger than that; some sites send 192px icons.
-    private Bitmap smallIcon(Bitmap icon) {
-        int size = Math.round(20 * getResources().getDisplayMetrics().density);
-        if (icon == null || (icon.getWidth() <= size && icon.getHeight() <= size)) return icon;
-        return Bitmap.createScaledBitmap(icon, size, size, true);
-    }
-
     // ---- top bar and group bar fold away while reading ----
 
     private static final int BARS_MS = 200;
     private View topBar;
-    private Tab barsTab; // tab the bars were last set for; a different tab brings them back
+    Tab barsTab; // tab the bars were last set for; a different tab brings them back
     private float barsShown = 1, barsTarget = 1; // 1 = in place, 0 = folded off screen
     private boolean barsOut; // the bars' margins have given their room to the page (see moveBars)
     private ValueAnimator barsAnim;
@@ -1206,7 +1004,7 @@ public class MainActivity extends Activity {
     // keeps whatever snapshot it had.
     void snapshot(Tab t) {
         WebView w = t.view;
-        if (inBackground || w == null || t.blank || t.held || w.getWidth() == 0 || w.getHeight() == 0 || !w.isAttachedToWindow()) return;
+        if (life.inBackground || w == null || t.blank || t.held || w.getWidth() == 0 || w.getHeight() == 0 || !w.isAttachedToWindow()) return;
         if (switcher.getVisibility() == View.VISIBLE || customView != null || cropLayer != null) return; // they cover the page
         int[] at = new int[2];
         w.getLocationInWindow(at);
@@ -1749,7 +1547,7 @@ public class MainActivity extends Activity {
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 // all WebViews share one renderer, so popups still loading out of sight die with it: just drop them
                 if (pending.containsKey(view)) discard(view);
-                else rebuildTab(view, detail.didCrash());
+                else life.rebuildTab(view, detail.didCrash());
                 return true; // false would take the whole app down with the renderer
             }
         });
@@ -2276,7 +2074,7 @@ public class MainActivity extends Activity {
         if (view == web && !bar.hasFocus()) bar.setText(url);
         Tab tab = tabs.tabOf.get(view);
         if (tab != null) tab.loadingUntil = 0;
-        if (view != web) restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
+        if (view != web) life.restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
         addHistory(view.getTitle(), url);
         refreshStripFor(view);
         String host = Uri.parse(url).getHost();
@@ -3471,6 +3269,6 @@ public class MainActivity extends Activity {
         toast("บล็อกแล้ว: " + what);
     }
 
-    private void toast(String s) {
+    void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }}
