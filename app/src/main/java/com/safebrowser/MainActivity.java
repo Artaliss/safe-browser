@@ -25,18 +25,14 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
-import android.text.SpannableString;
 import android.util.Base64;
-import android.text.style.ForegroundColorSpan;
 import android.view.ContextMenu;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -67,21 +63,17 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.recyclerview.widget.DiffUtil;
-import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
-import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.json.JSONArray;
@@ -115,16 +107,12 @@ import static com.safebrowser.Hosts.isYouTube;
 import static com.safebrowser.Hosts.sameSite;
 import static com.safebrowser.Hosts.siteOf;
 import static com.safebrowser.Urls.HOME;
-import static com.safebrowser.Urls.cap;
 import static com.safebrowser.Urls.isWeb;
 import static com.safebrowser.Urls.toUrl;
 
 public class MainActivity extends Activity {
     private static final int REQ_FILE = 1;
     private static final int REQ_IMAGE = 2;
-
-    private static final String[] GROUP_COLOR_NAMES = {"เทา", "น้ำเงิน", "แดง", "เหลือง", "เขียว", "ชมพู", "ม่วง", "ฟ้า", "ส้ม"};
-    private static final int BLUE = 0xFF1A73E8;
     Tab cur; // current tab
     WebView web; // cur's WebView; select() keeps the two in step
     FrameLayout frame;
@@ -134,17 +122,6 @@ public class MainActivity extends Activity {
     private EditText findText;
     private TextView findCount;
     private View findBar;
-    private Button tabCount;
-    private View switcher, groupSelected, groupOverlay, removeZone, groupDot;
-    private View groupBar;
-    private TextView switcherTitle;
-    private EditText groupName;
-    private RecyclerView tabGrid, groupGrid;
-    private LinearLayout groupStrip;
-    Group openGroup; // group whose sheet is showing
-    private boolean selecting;
-    final List<Object> selected = new ArrayList<>();
-    ThumbCache thumbs; // switcher snapshots (see snapshot)
     ProgressBar progress;
     SharedPreferences prefs;
     private History history; // see history()
@@ -157,11 +134,11 @@ public class MainActivity extends Activity {
     boolean docStart; // WebView can add scripts at document start
     Scripts scripts; // what the app puts into pages, from res/raw
     String startScript, cleanScript; // see onCreate
-    private boolean dark;
+    boolean dark;
 
     private ValueCallback<Uri[]> fileCallback;
-    private View customView;
-    private View cropLayer;
+    View customView;
+    View cropLayer;
 
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
     // this activity; the work starts in onCreate.
@@ -172,6 +149,8 @@ public class MainActivity extends Activity {
     final Blocker blocker = new Blocker(this);
     final Hider hider = new Hider(this);
     final Picker picker = new Picker(this);
+    final Switcher switcher = new Switcher(this);
+    final GroupStrip strip = new GroupStrip(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
     private WebChromeClient.CustomViewCallback customCallback;
@@ -203,7 +182,6 @@ public class MainActivity extends Activity {
         fullscreen = findViewById(R.id.fullscreen);
         bar = findViewById(R.id.bar);
         progress = findViewById(R.id.progress);
-        tabCount = findViewById(R.id.tabs);
         findBar = findViewById(R.id.findbar);
         findText = findViewById(R.id.findtext);
         findCount = findViewById(R.id.findcount);
@@ -212,7 +190,7 @@ public class MainActivity extends Activity {
         docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
         cleanScript = scripts.adClean + "(" + new JSONArray(blocker.lists.ads) + ")";
         startScript = cleanScript + ";" + scripts.topCheck;
-        thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
+        switcher.thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
         tabs.tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
         if (!tabs.tabPrefs.contains("tabs") && prefs.contains("tabs")) { // older versions kept the tab list in the main prefs file
             tabs.tabPrefs.edit().putString("tabs", prefs.getString("tabs", "[]")).putInt("tab", prefs.getInt("tab", 0)).commit();
@@ -228,10 +206,7 @@ public class MainActivity extends Activity {
             }
             return false;
         });
-        tabCount.setOnClickListener(v -> showTabs());
-        int ink = tabCount.getCurrentTextColor();
-        tabCount.setBackground(new InsetDrawable(box(0, ink, 2, 5), Math.round(12 * getResources().getDisplayMetrics().density)));
-        setupTabViews();
+        switcher.setupTabViews();
         findViewById(R.id.menu).setOnClickListener(this::showMenu);
         findText.setOnEditorActionListener((v, id, ev) -> {
             web.findAllAsync(findText.getText().toString());
@@ -245,7 +220,7 @@ public class MainActivity extends Activity {
         tabs.restoreTabs();
         Set<Long> ids = new HashSet<>();
         for (Tab t : tabs.allTabs()) ids.add(t.id);
-        thumbs.keepOnly(ids, this::refreshCards); // snapshots of tabs closed in another run go
+        switcher.thumbs.keepOnly(ids, switcher::refreshCards); // snapshots of tabs closed in another run go
         Bundle page = saved == null ? null : saved.getBundle("page"); // the tab on screen when Android killed the app
         if (page != null && cur.blank) cur.state = page;
         if (saved == null) handleIntent(getIntent()); // recreate() would reopen the same link
@@ -444,7 +419,7 @@ public class MainActivity extends Activity {
         life.inBackground = true;
         tabs.saveTabs();
         if (history != null) history.flush();
-        thumbs.flush(); // so the cards still have pictures if Android ends the app in the background
+        switcher.thumbs.flush(); // so the cards still have pictures if Android ends the app in the background
     }
 
     // Out of sight the app keeps the tab on screen loaded but paused, so a quick look at a chat app doesn't
@@ -467,7 +442,7 @@ public class MainActivity extends Activity {
         super.onTrimMemory(level);
         life.sleepOtherTabs();
         // leaving the screen alone is no shortage; the switcher reads snapshots back from disk when it needs them
-        if (level != TRIM_MEMORY_UI_HIDDEN) trimThumbnails();
+        if (level != TRIM_MEMORY_UI_HIDDEN) switcher.trimThumbnails();
     }
 
     // The manifest keeps this Activity through dark mode, font size, display size and language changes, so open
@@ -527,286 +502,6 @@ public class MainActivity extends Activity {
         p.recycle();
     }
 
-    private void confirmCloseAll() {
-        new AlertDialog.Builder(this)
-                .setTitle("ปิดแท็บทั้งหมด " + tabs.allTabs().size() + " แท็บ?")
-                .setMessage("ปิดแล้วเปิดคืนไม่ได้")
-                .setPositiveButton("ปิดทั้งหมด", (d, w) -> tabs.closeAllTabs())
-                .setNegativeButton("ยกเลิก", null)
-                .show();
-    }
-
-    private void groupSelected() {
-        List<Tab> picked = new ArrayList<>();
-        int at = tabs.entries.size();
-        for (Object e : new ArrayList<>(tabs.entries)) {
-            if (!selected.contains(e)) continue;
-            at = Math.min(at, tabs.entries.indexOf(e));
-            picked.addAll(Tabs.tabsOf(e));
-        }
-        if (picked.size() < 2) {
-            toast("เลือกอย่างน้อย 2 แท็บ");
-            return;
-        }
-        tabs.entries.removeAll(selected);
-        Group g = new Group(tabs.nextColor());
-        g.tabs.addAll(picked);
-        tabs.entries.add(Math.min(at, tabs.entries.size()), g);
-        setSelecting(false);
-        toast("จัด " + picked.size() + " แท็บเป็นกลุ่มแล้ว");
-    }
-
-    // t is the tab the menu was opened for; a popup that lands meanwhile becomes cur instead
-    private void chooseGroupFor(Tab t) {
-        List<Group> groups = new ArrayList<>();
-        for (Object e : tabs.entries) if (e instanceof Group) groups.add((Group) e);
-        CharSequence[] names = new CharSequence[groups.size() + 1];
-        names[0] = "＋ กลุ่มใหม่";
-        for (int i = 0; i < groups.size(); i++) names[i + 1] = dotted(Tabs.groupTitle(groups.get(i)), groups.get(i).color);
-        new AlertDialog.Builder(this)
-                .setTitle("เพิ่มแท็บลงในกลุ่ม")
-                .setItems(names, (d, i) -> {
-                    if (!tabs.entries.contains(t)) return; // closed, or put in a group, since the dialog opened
-                    if (i == 0) tabs.ensureGroup(t);
-                    else if (tabs.entries.contains(groups.get(i - 1))) {
-                        tabs.entries.remove(t);
-                        groups.get(i - 1).tabs.add(t);
-                        updateTabUi();
-                    }
-                })
-                .setNegativeButton("ยกเลิก", null)
-                .show();
-    }
-
-    private void chooseColor(Group g) {
-        CharSequence[] names = new CharSequence[Group.COLORS.length];
-        for (int i = 0; i < names.length; i++) names[i] = dotted(GROUP_COLOR_NAMES[i], Group.COLORS[i]);
-        new AlertDialog.Builder(this)
-                .setTitle("สีของกลุ่ม")
-                .setItems(names, (d, i) -> {
-                    g.color = Group.COLORS[i];
-                    updateTabUi();
-                })
-                .show();
-    }
-
-    private static CharSequence dotted(String label, int color) {
-        SpannableString s = new SpannableString("●  " + label);
-        s.setSpan(new ForegroundColorSpan(color), 0, 1, 0);
-        return s;
-    }
-
-    // ---- tab UI: switcher grid, group sheet, bottom group strip ----
-
-    private void setupTabViews() {
-        switcher = findViewById(R.id.switcher);
-        switcherTitle = findViewById(R.id.switchertitle);
-        groupSelected = findViewById(R.id.groupselected);
-        groupOverlay = findViewById(R.id.groupoverlay);
-        groupBar = findViewById(R.id.groupbar);
-        groupStrip = findViewById(R.id.groupstrip);
-        removeZone = findViewById(R.id.removezone);
-        groupDot = findViewById(R.id.groupdot);
-        groupName = findViewById(R.id.groupname);
-        tabGrid = findViewById(R.id.tabgrid);
-        groupGrid = findViewById(R.id.groupgrid);
-
-        tabGrid.setLayoutManager(new GridLayoutManager(this, 2));
-        tabGrid.setAdapter(new CardAdapter(tabs.entries, false));
-        new ItemTouchHelper(new DragHelper(false)).attachToRecyclerView(tabGrid);
-        groupGrid.setLayoutManager(new GridLayoutManager(this, 2));
-        new ItemTouchHelper(new DragHelper(true)).attachToRecyclerView(groupGrid);
-
-        findViewById(R.id.newtab).setOnClickListener(v -> {
-            tabs.newTab(HOME);
-            hideSwitcher();
-        });
-        groupSelected.setOnClickListener(v -> groupSelected());
-        findViewById(R.id.switchermenu).setOnClickListener(v -> {
-            PopupMenu p = new PopupMenu(this, v);
-            if (selecting) add(p.getMenu(), "ยกเลิกการเลือก", () -> setSelecting(false));
-            else add(p.getMenu(), "จัดกลุ่มแท็บ", () -> {
-                setSelecting(true);
-                toast("แตะเลือกแท็บที่จะรวมกลุ่ม แล้วกด \"จัดกลุ่ม\" ด้านบน");
-            });
-            add(p.getMenu(), "ปิดแท็บทั้งหมด", this::confirmCloseAll);
-            p.show();
-        });
-
-        groupOverlay.setOnClickListener(v -> closeGroupSheet());
-        findViewById(R.id.groupsheet).setBackground(box(dark ? 0xFF202124 : 0xFFFFFFFF, 0, 0, 16));
-        groupDot.setOnClickListener(v -> chooseColor(openGroup));
-        groupName.setOnEditorActionListener((v, id, ev) -> {
-            openGroup.name = groupName.getText().toString().trim();
-            hideKeyboard(groupName);
-            updateTabUi();
-            return true;
-        });
-        findViewById(R.id.groupnew).setOnClickListener(v -> {
-            Group g = openGroup;
-            closeGroupSheet();
-            hideSwitcher();
-            tabs.newTab(HOME, g, true);
-        });
-        findViewById(R.id.groupmenu).setOnClickListener(v -> {
-            Group g = openGroup;
-            PopupMenu p = new PopupMenu(this, v);
-            add(p.getMenu(), "เปลี่ยนชื่อกลุ่ม", () -> {
-                groupName.requestFocus();
-                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(groupName, 0);
-            });
-            add(p.getMenu(), "เปลี่ยนสี", () -> chooseColor(g));
-            add(p.getMenu(), "ยกเลิกการจัดกลุ่ม", () -> tabs.ungroup(g));
-            add(p.getMenu(), "ปิดกลุ่ม", () -> {
-                closeGroupSheet();
-                if (tabs.entries.contains(g)) tabs.closeEntry(g); // an ungrouped group still lists its old tabs
-            });
-            p.show();
-        });
-
-        findViewById(R.id.groupbaropen).setOnClickListener(v -> {
-            showTabs();
-            openGroupSheet(tabs.groupOf(cur));
-        });
-        findViewById(R.id.groupbarnew).setOnClickListener(v -> tabs.newTab(HOME, tabs.groupOf(cur), true));
-    }
-
-    // Chrome-style grid of tab and group cards
-    private void showTabs() {
-        if (cur != null) snapshot(cur); // before the switcher covers the page
-        hideKeyboard(bar);
-        switcher.setVisibility(View.VISIBLE);
-        ((CardAdapter) tabGrid.getAdapter()).reset(); // it wasn't kept up to date while hidden
-        updateTabUi();
-        Group g = tabs.groupOf(cur);
-        tabGrid.scrollToPosition(Math.max(0, tabs.entries.indexOf(g != null ? g : cur)));
-    }
-
-    void hideSwitcher() {
-        dropGroupSheet();
-        selecting = false;
-        selected.clear();
-        switcher.setVisibility(View.GONE);
-        updateTabUi();
-    }
-
-    private void setSelecting(boolean on) {
-        selecting = on;
-        selected.clear();
-        updateTabUi();
-    }
-
-    private void openGroupSheet(Group g) {
-        if (g == null) return;
-        openGroup = g;
-        groupName.setText(g.name);
-        groupGrid.setAdapter(new CardAdapter(g.tabs, true));
-        groupOverlay.setVisibility(View.VISIBLE);
-        updateTabUi();
-    }
-
-    void closeGroupSheet() {
-        dropGroupSheet();
-        updateTabUi();
-    }
-
-    private void dropGroupSheet() {
-        if (openGroup != null) openGroup.name = groupName.getText().toString().trim();
-        hideKeyboard(groupName);
-        openGroup = null;
-        groupOverlay.setVisibility(View.GONE);
-    }
-
-    // Brings every tab view (counter, switcher, group sheet, bottom strip) in line with the model. The grids
-    // only change the cards that differ, and not at all while hidden (showTabs catches up).
-    void updateTabUi() {
-        int total = tabs.allTabs().size();
-        tabCount.setText(String.valueOf(total));
-        selected.retainAll(tabs.entries);
-        switcherTitle.setText(selecting ? "เลือกแล้ว " + selected.size() : "แท็บ " + total);
-        groupSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        if (openGroup != null && !tabs.entries.contains(openGroup)) dropGroupSheet();
-        if (openGroup != null) {
-            groupName.setHint(openGroup.tabs.size() + " แท็บ");
-            groupDot.setBackground(circle(openGroup.color));
-        }
-        refreshCards();
-        refreshStrip();
-        if (cur != barsTab) showBarsFor(cur);
-    }
-
-    // updates the cards on screen whose tab or group changed, e.g. once a snapshot is ready
-    private void refreshCards() {
-        if (switcher.getVisibility() == View.VISIBLE && tabGrid.getAdapter() != null) ((CardAdapter) tabGrid.getAdapter()).refresh();
-        if (openGroup != null && groupGrid.getAdapter() != null) ((CardAdapter) groupGrid.getAdapter()).refresh();
-    }
-
-    // the tab whose favicon just arrived or whose page finished: only its button in the strip changes
-    private void refreshStripFor(WebView view) {
-        Tab t = tabs.tabOf.get(view);
-        int i = t == null ? -1 : stripTabs.indexOf(t);
-        if (i >= 0 && i < groupStrip.getChildCount()) stripIcon((TextView) groupStrip.getChildAt(i), t);
-    }
-
-    private final List<Tab> stripTabs = new ArrayList<>(); // the tabs the strip has buttons for, in order
-    private Tab stripCur; // the tab the strip last marked as current
-    private int stripColor;
-
-    // Chrome's bottom bar: one favicon per tab of the current tab's group. Its buttons are only made again
-    // when the group's tabs change; otherwise only the mark on the current tab moves.
-    private void refreshStrip() {
-        Group g = cur == null ? null : tabs.groupOf(cur);
-        groupBar.setVisibility(g == null ? View.GONE : View.VISIBLE);
-        if (g == null) {
-            if (!stripTabs.isEmpty()) groupStrip.removeAllViews();
-            stripTabs.clear();
-            return;
-        }
-        float d = getResources().getDisplayMetrics().density;
-        if (!stripTabs.equals(g.tabs)) {
-            groupStrip.removeAllViews();
-            stripTabs.clear();
-            stripTabs.addAll(g.tabs);
-            for (Tab tab : stripTabs) {
-                TextView t = new TextView(this);
-                t.setGravity(Gravity.CENTER);
-                int pad = Math.round(10 * d);
-                t.setPadding(pad, 0, pad, 0);
-                stripIcon(t, tab);
-                t.setOnClickListener(v -> tabs.select(tab));
-                groupStrip.addView(t, new LinearLayout.LayoutParams(Math.round(44 * d), ViewGroup.LayoutParams.MATCH_PARENT));
-            }
-            stripCur = null;
-        }
-        if (stripCur == cur && stripColor == g.color) return;
-        stripCur = cur;
-        stripColor = g.color;
-        ((TextView) findViewById(R.id.groupbaropen)).setTextColor(g.color);
-        for (int i = 0; i < stripTabs.size(); i++) {
-            groupStrip.getChildAt(i).setBackground(stripTabs.get(i) != cur ? null
-                    : new InsetDrawable(box(0, g.color, 2, 18), 0, Math.round(6 * d), 0, Math.round(6 * d)));
-        }
-    }
-
-    private void stripIcon(TextView t, Tab tab) {
-        t.setContentDescription(tabs.titleOf(tab));
-        Bitmap icon = Tabs.live(tab) ? tab.view.getFavicon() : tab.icon;
-        if (icon != null && icon == t.getTag()) return;
-        t.setTag(icon);
-        if (icon != null) {
-            float d = getResources().getDisplayMetrics().density;
-            BitmapDrawable b = new BitmapDrawable(getResources(), icon);
-            b.setBounds(0, 0, Math.round(20 * d), Math.round(20 * d));
-            t.setText("");
-            t.setCompoundDrawables(b, null, null, null);
-        } else {
-            String host = Uri.parse(tabs.urlOf(tab)).getHost();
-            t.setCompoundDrawables(null, null, null, null);
-            String name = host == null ? "" : host.replaceFirst("^www\\.", ""); // a host of just "www." leaves nothing
-            t.setText(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase());
-        }
-    }
-
     // ---- top bar and group bar fold away while reading ----
 
     private static final int BARS_MS = 200;
@@ -847,7 +542,7 @@ public class MainActivity extends Activity {
         if (web != null && web.getScrollY() < getResources().getDisplayMetrics().heightPixels / 2) showBars();
     }
 
-    private void showBarsFor(Tab tab) {
+    void showBarsFor(Tab tab) {
         barsTab = tab;
         showBars();
     }
@@ -896,7 +591,7 @@ public class MainActivity extends Activity {
         findBar.setTranslationY(top);
         progress.setTranslationY(top);
         pull.setTranslationY(top);
-        groupBar.setTranslationY(bottom);
+        strip.groupBar.setTranslationY(bottom);
     }
 
     // Out: the bars' margins hide them and the page fills the screen; in: they take their room back.
@@ -904,13 +599,13 @@ public class MainActivity extends Activity {
         barsOut = out;
         if (topBar == null) topBar = findViewById(R.id.topbar);
         setMargins(topBar, out ? -topBar.getHeight() : 0, 0);
-        setMargins(groupBar, 0, out ? -groupBarHeight() : 0);
+        setMargins(strip.groupBar, 0, out ? -groupBarHeight() : 0);
         placeBars(barsShown);
     }
 
     // the group bar's height is fixed in main.xml and known while it is gone, so a tab that joins a group stays folded
     private int groupBarHeight() {
-        return groupBar.getLayoutParams().height > 0 ? groupBar.getLayoutParams().height : groupBar.getHeight();
+        return strip.groupBar.getLayoutParams().height > 0 ? strip.groupBar.getLayoutParams().height : strip.groupBar.getHeight();
     }
 
     private static void setMargins(View v, int top, int bottom) {
@@ -921,426 +616,13 @@ public class MainActivity extends Activity {
         v.setLayoutParams(p);
     }
 
-    private static final int THUMB_W = 270; // snapshot width in pixels; the height follows the card's shape
-
-    // Copies the top of the tab's page, at the shape of a switcher card and small, from the frame already on
-    // screen. PixelCopy reads what the GPU drew, where drawing the WebView again in software blocked the main
-    // thread and left video black. So only a page actually on screen can be copied; a tab that hasn't loaded
-    // keeps whatever snapshot it had.
-    void snapshot(Tab t) {
-        WebView w = t.view;
-        if (life.inBackground || w == null || t.blank || t.held || w.getWidth() == 0 || w.getHeight() == 0 || !w.isAttachedToWindow()) return;
-        if (switcher.getVisibility() == View.VISIBLE || customView != null || cropLayer != null) return; // they cover the page
-        int[] at = new int[2];
-        w.getLocationInWindow(at);
-        Rect src = new Rect(at[0], at[1], at[0] + w.getWidth(), at[1] + w.getHeight());
-        View root = getWindow().getDecorView();
-        if (!src.intersect(0, 0, root.getWidth(), root.getHeight())) return;
-        float d = getResources().getDisplayMetrics().density;
-        // the card's picture: half the grid less its padding (6dp), the card's margins (6dp) and padding (3dp), 200dp high
-        float cardW = (getResources().getDisplayMetrics().widthPixels - 12 * d) / 2 - 18 * d;
-        int h = Math.round(THUMB_W * Math.max(0.5f, Math.min(2f, 200 * d / Math.max(1, cardW))));
-        if ((long) src.width() * h > (long) src.height() * THUMB_W) src.right = src.left + src.height() * THUMB_W / h;
-        else src.bottom = src.top + src.width() * h / THUMB_W;
-        Bitmap shot = Bitmap.createBitmap(THUMB_W, h, Bitmap.Config.ARGB_8888);
-        long id = t.id;
-        try {
-            PixelCopy.request(getWindow(), src, shot, r -> {
-                if (r != PixelCopy.SUCCESS || !tabs.allTabs().contains(t)) return;
-                thumbs.put(id, shot);
-                refreshCards();
-            }, ui);
-        } catch (IllegalArgumentException e) {
-            // the window has no surface to copy from right now (Android 10 to 13 throw instead of reporting it)
-        }
-    }
-
-    // For onTrimMemory: snapshots still only in memory go to disk, and memory keeps none of them.
-    void trimThumbnails() {
-        thumbs.trim();
-    }
-
-    // null while the tab has no snapshot in memory; one on disk is read in the background and its card updates then
-    private Bitmap thumbOf(Tab t) {
-        Bitmap b = thumbs.get(t.id);
-        if (b == null) thumbs.load(t.id, this::refreshCards);
-        return b;
-    }
-
-    // what a card without a snapshot shows, like a tab restored at startup that nobody has looked at yet
-    private String siteName(Tab t) {
-        String url = tabs.urlOf(t), host = Uri.parse(url).getHost();
-        return host == null ? cap(url, 60) : host.replaceFirst("^www\\.", "");
-    }
-
-    private GradientDrawable box(int fill, int stroke, float strokeDp, float radiusDp) {
+    GradientDrawable box(int fill, int stroke, float strokeDp, float radiusDp) {
         float d = getResources().getDisplayMetrics().density;
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
         g.setStroke(Math.round(strokeDp * d), stroke);
         g.setCornerRadius(radiusDp * d);
         return g;
-    }
-
-    private static GradientDrawable circle(int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(color);
-        return g;
-    }
-
-    private void cardClicked(Object entry, boolean inSheet) {
-        if (selecting && !inSheet) {
-            if (!selected.remove(entry)) selected.add(entry);
-            updateTabUi();
-        } else if (entry instanceof Group) openGroupSheet((Group) entry);
-        else {
-            tabs.select((Tab) entry);
-            hideSwitcher();
-        }
-    }
-
-    // What a card shows, as text: when it changes, the card is bound again.
-    private String cardKey(Object entry, boolean inSheet) {
-        StringBuilder k = new StringBuilder();
-        boolean picking = selecting && !inSheet;
-        List<Tab> ts = Tabs.tabsOf(entry);
-        k.append(picking).append(picking && selected.contains(entry)).append(ts.contains(cur));
-        if (entry instanceof Group) k.append(((Group) entry).color).append('|').append(Tabs.groupTitle((Group) entry)).append('|').append(ts.size());
-        else k.append('|').append(tabs.titleOf((Tab) entry));
-        for (int i = 0; i < Math.min(4, ts.size()); i++) k.append('|').append(thumbs.version(ts.get(i).id)).append(siteName(ts.get(i)));
-        return k.toString();
-    }
-
-    // One card. Its views and drawables are found and made once, when RecyclerView creates the holder.
-    private class CardHolder extends RecyclerView.ViewHolder {
-        final TextView title, close, more;
-        final View dot, mosaic;
-        final ImageView thumb;
-        final ImageView[] tiles = new ImageView[4];
-        final ThumbCache.SiteTile thumbName;
-        final ThumbCache.SiteTile[] tileNames = new ThumbCache.SiteTile[4];
-        final GradientDrawable[] tileBacks = new GradientDrawable[4];
-        final GradientDrawable dotBack = circle(0), plain, ring;
-
-        CardHolder(View v, boolean inSheet) {
-            super(v);
-            title = v.findViewById(R.id.cardtitle);
-            close = v.findViewById(R.id.cardclose);
-            more = v.findViewById(R.id.cardmore);
-            dot = v.findViewById(R.id.carddot);
-            mosaic = v.findViewById(R.id.cardmosaic);
-            thumb = v.findViewById(R.id.cardthumb);
-            int tile = dark ? 0xFF3C4043 : 0xFFF1F3F4, ink = dark ? 0xFFE8EAED : 0xFF5F6368;
-            thumbName = new ThumbCache.SiteTile(tile, ink);
-            int[] ids = {R.id.m0, R.id.m1, R.id.m2, R.id.m3};
-            for (int i = 0; i < 4; i++) {
-                tiles[i] = v.findViewById(ids[i]);
-                tileNames[i] = new ThumbCache.SiteTile(tile, ink);
-                tileBacks[i] = box(tile, 0, 0, 8);
-            }
-            dot.setBackground(dotBack);
-            plain = box(dark ? 0xFF303134 : 0xFFFFFFFF, dark ? 0xFF5F6368 : 0xFFDADCE0, 1, 12);
-            ring = box(dark ? 0xFF303134 : 0xFFFFFFFF, BLUE, 3, 12);
-            v.setOnClickListener(x -> {
-                Object e = entry();
-                if (e != null) cardClicked(e, inSheet);
-            });
-            close.setOnClickListener(x -> {
-                Object e = entry();
-                if (e == null) return;
-                if (selecting && !inSheet) cardClicked(e, inSheet);
-                else tabs.closeEntry(e);
-            });
-        }
-
-        Object entry() {
-            int pos = getBindingAdapterPosition();
-            RecyclerView.Adapter<?> a = getBindingAdapter(); // null while the card animates out
-            if (pos < 0 || !(a instanceof CardAdapter)) return null;
-            List<Object> shown = ((CardAdapter) a).shown;
-            return pos < shown.size() ? shown.get(pos) : null;
-        }
-
-        void bind(Object entry, boolean inSheet) {
-            boolean isGroup = entry instanceof Group;
-            List<Tab> ts = Tabs.tabsOf(entry);
-            boolean picking = selecting && !inSheet;
-            boolean picked = selected.contains(entry);
-            dot.setVisibility(isGroup ? View.VISIBLE : View.GONE);
-            thumb.setVisibility(isGroup ? View.GONE : View.VISIBLE);
-            mosaic.setVisibility(isGroup ? View.VISIBLE : View.GONE);
-            if (isGroup) {
-                Group g = (Group) entry;
-                title.setText(Tabs.groupTitle(g));
-                dotBack.setColor(g.color);
-                for (int i = 0; i < 4; i++) {
-                    boolean has = i < ts.size() && !(i == 3 && ts.size() > 4);
-                    if (has) showThumb(tiles[i], tileNames[i], ts.get(i));
-                    else tiles[i].setImageDrawable(null);
-                    tiles[i].setBackground(i < ts.size() ? tileBacks[i] : null);
-                }
-                // like Chrome: past four tabs the last tile shows how many more there are
-                more.setVisibility(ts.size() > 4 ? View.VISIBLE : View.GONE);
-                more.setText("+" + (ts.size() - 3));
-            } else {
-                Tab t = (Tab) entry;
-                title.setText(tabs.titleOf(t));
-                showThumb(thumb, thumbName, t);
-                thumb.setContentDescription(tabs.titleOf(t));
-            }
-            close.setText(picking ? (picked ? "☑" : "☐") : "✕");
-            itemView.setBackground((picking ? picked : ts.contains(cur)) ? ring : plain);
-            itemView.setForeground(null);
-        }
-
-        private void showThumb(ImageView v, ThumbCache.SiteTile name, Tab t) {
-            Bitmap b = thumbOf(t);
-            if (b != null) v.setImageBitmap(b);
-            else {
-                name.setName(siteName(t));
-                v.setImageDrawable(name);
-            }
-        }
-    }
-
-    // Shows a copy of its list (entries or a group's tabs) and catches up with refresh(), which tells
-    // RecyclerView only which cards were added, removed, moved or changed.
-    private class CardAdapter extends RecyclerView.Adapter<CardHolder> {
-        final List<?> items; // the model's list
-        final List<Object> shown = new ArrayList<>(); // what the grid shows
-        final List<String> keys = new ArrayList<>(); // cardKey of each shown card
-        final boolean inSheet;
-
-        CardAdapter(List<?> items, boolean inSheet) {
-            this.items = items;
-            this.inSheet = inSheet;
-            setHasStableIds(true);
-            take();
-        }
-
-        private void take() {
-            shown.clear();
-            keys.clear();
-            shown.addAll(items);
-            for (Object e : shown) keys.add(cardKey(e, inSheet));
-        }
-
-        @SuppressWarnings("NotifyDataSetChanged")
-        void reset() {
-            take();
-            notifyDataSetChanged();
-        }
-
-        void refresh() {
-            List<Object> was = new ArrayList<>(shown);
-            List<String> wasKeys = new ArrayList<>(keys);
-            take();
-            DiffUtil.calculateDiff(new DiffUtil.Callback() {
-                @Override
-                public int getOldListSize() {
-                    return was.size();
-                }
-
-                @Override
-                public int getNewListSize() {
-                    return shown.size();
-                }
-
-                @Override
-                public boolean areItemsTheSame(int o, int n) {
-                    return was.get(o) == shown.get(n);
-                }
-
-                @Override
-                public boolean areContentsTheSame(int o, int n) {
-                    return wasKeys.get(o).equals(keys.get(n));
-                }
-            }).dispatchUpdatesTo(this);
-        }
-
-        // a drag already moved the card in the model's list
-        void moved(int from, int to) {
-            if (from < to) for (int i = from; i < to; i++) {
-                Collections.swap(shown, i, i + 1);
-                Collections.swap(keys, i, i + 1);
-            }
-            else for (int i = from; i > to; i--) {
-                Collections.swap(shown, i, i - 1);
-                Collections.swap(keys, i, i - 1);
-            }
-            notifyItemMoved(from, to);
-        }
-
-        @Override
-        public long getItemId(int pos) {
-            Object e = shown.get(pos);
-            return e instanceof Group ? ((Group) e).id : ((Tab) e).id;
-        }
-
-        @Override
-        public int getItemCount() {
-            return shown.size();
-        }
-
-        @Override
-        public CardHolder onCreateViewHolder(ViewGroup parent, int type) {
-            return new CardHolder(getLayoutInflater().inflate(R.layout.tab_card, parent, false), inSheet);
-        }
-
-        @Override
-        public void onBindViewHolder(CardHolder h, int pos) {
-            h.bind(shown.get(pos), inSheet);
-        }
-    }
-
-    /**
-     * Chrome's tab-grid gestures. Long-press then drag reorders; holding a card over the middle of another
-     * card highlights it and dropping there groups the two. Swiping sideways closes. Inside a group sheet,
-     * dropping on the bottom zone takes the tab out of the group.
-     */
-    private class DragHelper extends ItemTouchHelper.Callback {
-        final boolean inSheet;
-        View hoverView;
-        boolean overZone;
-
-        DragHelper(boolean inSheet) {
-            this.inSheet = inSheet;
-        }
-
-        @Override
-        public int getMovementFlags(RecyclerView rv, RecyclerView.ViewHolder vh) {
-            if (selecting && !inSheet) return 0;
-            // a group card doesn't swipe away: one stray swipe would close every tab in it, with no undo
-            int pos = vh.getBindingAdapterPosition();
-            List<?> items = ((CardAdapter) rv.getAdapter()).items;
-            boolean group = pos >= 0 && pos < items.size() && items.get(pos) instanceof Group;
-            return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT,
-                    group ? 0 : ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
-        }
-
-        @Override
-        public float getMoveThreshold(RecyclerView.ViewHolder vh) {
-            return 0.1f; // chooseDropTarget decides between move and merge
-        }
-
-        private boolean inMiddle(View t, float x, float y) {
-            float w = t.getWidth() * 0.15f, h = t.getHeight() * 0.15f;
-            return x > t.getLeft() + w && x < t.getRight() - w && y > t.getTop() + h && y < t.getBottom() - h;
-        }
-
-        View edgeOf;
-        long edgeSince;
-
-        @Override
-        public RecyclerView.ViewHolder chooseDropTarget(RecyclerView.ViewHolder dragged, List<RecyclerView.ViewHolder> targets, int curX, int curY) {
-            float cx = curX + dragged.itemView.getWidth() / 2f, cy = curY + dragged.itemView.getHeight() / 2f;
-            for (RecyclerView.ViewHolder t : targets) {
-                View v = t.itemView;
-                boolean inside = cx >= v.getLeft() && cx <= v.getRight() && cy >= v.getTop() && cy <= v.getBottom();
-                if (!inside) continue;
-                if (inSheet) return t;
-                // over the middle = "group with it"; never reorder there
-                if (inMiddle(v, cx, cy)) break;
-                // a card's edge only reorders after resting on it, otherwise passing over the edge on the way
-                // to the middle would swap the target away from under the finger
-                long now = android.os.SystemClock.uptimeMillis();
-                if (edgeOf != v) {
-                    edgeOf = v;
-                    edgeSince = now;
-                    return null;
-                }
-                if (now - edgeSince < 400) return null;
-                edgeOf = null;
-                return t;
-            }
-            edgeOf = null;
-            return null;
-        }
-
-        @Override
-        public boolean onMove(RecyclerView rv, RecyclerView.ViewHolder vh, RecyclerView.ViewHolder target) {
-            int from = vh.getBindingAdapterPosition(), to = target.getBindingAdapterPosition();
-            if (from < 0 || to < 0) return false;
-            CardAdapter a = (CardAdapter) rv.getAdapter();
-            if (from >= a.shown.size() || to >= a.shown.size()) return false;
-            List<?> items = a.items;
-            if (from < to) for (int i = from; i < to; i++) Collections.swap(items, i, i + 1);
-            else for (int i = from; i > to; i--) Collections.swap(items, i, i - 1);
-            a.moved(from, to);
-            return true;
-        }
-
-        @Override
-        public void onSwiped(RecyclerView.ViewHolder vh, int dir) {
-            int pos = vh.getBindingAdapterPosition();
-            List<Object> shown = ((CardAdapter) (inSheet ? groupGrid : tabGrid).getAdapter()).shown;
-            if (pos >= 0 && pos < shown.size()) tabs.closeEntry(shown.get(pos));
-        }
-
-        @Override
-        public void onSelectedChanged(RecyclerView.ViewHolder vh, int state) {
-            super.onSelectedChanged(vh, state);
-            if (state == ItemTouchHelper.ACTION_STATE_DRAG && inSheet) removeZone.setVisibility(View.VISIBLE);
-        }
-
-        @Override
-        public void onChildDraw(Canvas c, RecyclerView rv, RecyclerView.ViewHolder vh, float dX, float dY, int state, boolean active) {
-            super.onChildDraw(c, rv, vh, dX, dY, state, active);
-            if (state != ItemTouchHelper.ACTION_STATE_DRAG || !active) return;
-            View d = vh.itemView;
-            float cx = d.getLeft() + dX + d.getWidth() / 2f, cy = d.getTop() + dY + d.getHeight() / 2f;
-            if (inSheet) {
-                overZone = cy > rv.getHeight() - removeZone.getHeight();
-                removeZone.setAlpha(overZone ? 1f : 0.7f);
-                return;
-            }
-            View hit = null;
-            for (int i = 0; i < rv.getChildCount(); i++) {
-                View t = rv.getChildAt(i);
-                if (t != d && inMiddle(t, cx, cy)) hit = t;
-            }
-            if (hit == hoverView) return;
-            if (hoverView != null) {
-                hoverView.setForeground(null);
-                hoverView.animate().scaleX(1f).scaleY(1f).setDuration(120);
-            }
-            hoverView = hit;
-            d.setAlpha(hit != null ? 0.75f : 1f);
-            if (hit != null) {
-                hit.setForeground(box(0x332196F3, BLUE, 4, 12));
-                hit.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120);
-                hit.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            }
-        }
-
-        @Override
-        public void clearView(RecyclerView rv, RecyclerView.ViewHolder vh) {
-            super.clearView(rv, vh);
-            int from = vh.getBindingAdapterPosition();
-            View hover = hoverView;
-            hoverView = null;
-            if (hover != null) {
-                hover.setForeground(null);
-                hover.setScaleX(1f);
-                hover.setScaleY(1f);
-            }
-            vh.itemView.setAlpha(1f);
-            edgeOf = null;
-            removeZone.setVisibility(View.GONE);
-            List<Object> shown = ((CardAdapter) rv.getAdapter()).shown;
-            if (from < 0 || from >= shown.size()) return;
-            if (inSheet) {
-                if (overZone && openGroup != null && openGroup.tabs.contains(shown.get(from))) tabs.removeFromGroup(openGroup, (Tab) shown.get(from));
-                overZone = false;
-                return;
-            }
-            int to = hover == null ? -1 : rv.getChildAdapterPosition(hover);
-            if (to >= 0 && to != from && to < shown.size()) {
-                tabs.mergeEntries(shown.get(from), shown.get(to));
-                toast("รวมเป็นกลุ่มแล้ว แตะการ์ดกลุ่มเพื่อตั้งชื่อ");
-            }
-        }
     }
 
     // ---- WebView setup ----
@@ -1528,7 +810,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onReceivedIcon(WebView view, Bitmap icon) {
-                refreshStripFor(view);
+                strip.refreshStripFor(view);
             }
 
             @Override
@@ -1631,7 +913,7 @@ public class MainActivity extends Activity {
         if (tab != null) tab.loadingUntil = 0;
         if (view != web) life.restSoon(); // a tab that loaded out of sight, like one opened in the background, can sleep now
         addHistory(view.getTitle(), url);
-        refreshStripFor(view);
+        strip.refreshStripFor(view);
         String host = Uri.parse(url).getHost();
         // Google's own search overlays look like full-screen layers; leave its pages alone
         if (!isGoogle(host)) view.evaluateJavascript(scripts.uncoverAuto, null);
@@ -2147,7 +1429,7 @@ public class MainActivity extends Activity {
         Menu page = m.addSubMenu("หน้านี้ ›");
         add(page, "แชร์", this::share);
         add(page, desktop ? "✓ เวอร์ชันเดสก์ท็อป" : "เวอร์ชันเดสก์ท็อป", this::toggleDesktop);
-        if (group == null) add(page, "เพิ่มแท็บลงในกลุ่ม", () -> chooseGroupFor(tab));
+        if (group == null) add(page, "เพิ่มแท็บลงในกลุ่ม", () -> switcher.chooseGroupFor(tab));
         else add(page, "เอาแท็บออกจากกลุ่ม", () -> tabs.removeFromGroup(group, tab));
         add(page, "ปิดแท็บนี้", () -> {
             if (tabs.allTabs().contains(tab)) tabs.closeTab(tab);
@@ -2206,7 +1488,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private static void add(Menu m, String title, Runnable action) {
+    static void add(Menu m, String title, Runnable action) {
         m.add(title).setOnMenuItemClickListener(i -> { action.run(); return true; });
     }
 
@@ -2475,7 +1757,7 @@ public class MainActivity extends Activity {
             t.state = null;
             if (t.view != null) t.view.clearHistory();
         }
-        thumbs.clear();
+        switcher.thumbs.clear();
         toast("ล้างประวัติ คุกกี้ และแคชแล้ว");
     }
 
@@ -2570,9 +1852,9 @@ public class MainActivity extends Activity {
         if (picker.pickerBar != null) picker.stopPicker();
         else if (cropLayer != null) closeCrop();
         else if (customView != null) exitFullscreen();
-        else if (groupOverlay.getVisibility() == View.VISIBLE) closeGroupSheet();
-        else if (selecting) setSelecting(false);
-        else if (switcher.getVisibility() == View.VISIBLE) hideSwitcher();
+        else if (switcher.groupOverlay.getVisibility() == View.VISIBLE) switcher.closeGroupSheet();
+        else if (switcher.selecting) switcher.setSelecting(false);
+        else if (switcher.panel.getVisibility() == View.VISIBLE) switcher.hideSwitcher();
         else if (findBar.getVisibility() == View.VISIBLE) closeFind();
         else if (web.canGoBack()) web.goBack();
         else if (tabs.allTabs().contains(tabs.openedFrom.get(cur))) tabs.closeToOpener(cur); // a tab a link just opened: close it, back to that link's page
@@ -2584,7 +1866,7 @@ public class MainActivity extends Activity {
         toast("คัดลอกแล้ว");
     }
 
-    private void hideKeyboard(View v) {
+    void hideKeyboard(View v) {
         v.clearFocus();
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0);
     }

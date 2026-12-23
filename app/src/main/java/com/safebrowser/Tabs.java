@@ -142,7 +142,7 @@ final class Tabs {
             // otherwise all load at once in the one renderer.
             act.life.loadQueue.add(t);
             act.life.restSoon(); // restTabs starts it once a slot is free (see pumpLoads)
-            act.updateTabUi();
+            act.switcher.updateTabUi();
             return t;
         }
         act.guard.appLoad(t.view, url);
@@ -154,7 +154,7 @@ final class Tabs {
             act.exitFullscreen();
             act.picker.stopPicker();
         }
-        if (act.cur != null && act.cur != t && allTabs().contains(act.cur)) act.snapshot(act.cur);
+        if (act.cur != null && act.cur != t && allTabs().contains(act.cur)) act.switcher.snapshot(act.cur);
         // A tab a link opened closes on back only while the user moves along links and back. Picking some
         // other tab turns both into ordinary kept tabs, where back leaves the app.
         if (act.cur != null && act.cur != t && openedFrom.get(t) != act.cur && openedFrom.get(act.cur) != t) {
@@ -171,7 +171,7 @@ final class Tabs {
         act.progress.setVisibility(View.GONE);
         act.pull.setRefreshing(false);
         act.closeFind();
-        act.updateTabUi();
+        act.switcher.updateTabUi();
     }
 
     void closeTab(Tab t) {
@@ -188,11 +188,11 @@ final class Tabs {
             g.tabs.remove(t);
             if (g.tabs.isEmpty()) entries.remove(g);
         } else entries.remove(t);
-        act.thumbs.remove(t.id);
+        act.switcher.thumbs.remove(t.id);
         act.lensExact.remove(t);
         openedFrom.remove(t);
         openedFrom.values().removeIf(o -> o == t); // tabs it opened become kept tabs, since back can't return to it
-        act.selected.remove(t);
+        act.switcher.selected.remove(t);
         dropView(t);
         act.life.recent.remove(t);
         act.life.busy.remove(t);
@@ -211,11 +211,11 @@ final class Tabs {
                 order = allTabs();
                 select(order.get(Math.min(at, order.size() - 1)));
             }
-        } else if (refresh) act.updateTabUi();
+        } else if (refresh) act.switcher.updateTabUi();
     }
 
     void closeEntry(Object entry) {
-        act.selected.remove(entry);
+        act.switcher.selected.remove(entry);
         List<Tab> gone = new ArrayList<>(tabsOf(entry));
         if (gone.contains(act.cur)) {
             // Land outside the entry first. Otherwise closeTab would select, and so load, each of its tabs in turn.
@@ -226,14 +226,14 @@ final class Tabs {
             else newTab(HOME);
         }
         for (Tab t : gone) closeTab(t, false);
-        act.updateTabUi();
+        act.switcher.updateTabUi();
     }
 
     void closeAllTabs() {
         for (Tab t : allTabs()) dropView(t);
         entries.clear();
-        act.thumbs.clear();
-        act.selected.clear();
+        act.switcher.thumbs.clear();
+        act.switcher.selected.clear();
         openedFrom.clear();
         act.lensExact.clear();
         act.life.recent.clear();
@@ -242,7 +242,7 @@ final class Tabs {
         act.cur = act.life.shown = null;
         act.web = null;
         newTab(HOME);
-        act.hideSwitcher();
+        act.switcher.hideSwitcher();
     }
 
     // Groups the dragged entry with the one it was dropped on.
@@ -256,7 +256,7 @@ final class Tabs {
             entries.remove(g);
             entries.set(entries.indexOf(target), g);
             g.tabs.add(0, (Tab) target);
-            act.updateTabUi();
+            act.switcher.updateTabUi();
             return;
         } else {
             g = new Group(nextColor());
@@ -265,7 +265,7 @@ final class Tabs {
         }
         g.tabs.addAll(tabsOf(dragged));
         entries.remove(dragged);
-        act.updateTabUi();
+        act.switcher.updateTabUi();
     }
 
     Group ensureGroup(Tab t) {
@@ -274,7 +274,7 @@ final class Tabs {
         g = new Group(nextColor());
         g.tabs.add(t);
         entries.set(entries.indexOf(t), g);
-        act.updateTabUi();
+        act.switcher.updateTabUi();
         return g;
     }
 
@@ -283,7 +283,7 @@ final class Tabs {
         if (at < 0 || !g.tabs.remove(t)) return; // the group or the tab went while a menu was open
         entries.add(at + 1, t);
         if (g.tabs.isEmpty()) entries.remove(g);
-        act.updateTabUi();
+        act.switcher.updateTabUi();
     }
 
     void ungroup(Group g) {
@@ -291,8 +291,8 @@ final class Tabs {
         if (at < 0) return; // gone while its menu was open
         entries.remove(at);
         entries.addAll(at, g.tabs);
-        if (act.openGroup == g) act.closeGroupSheet();
-        act.updateTabUi();
+        if (act.switcher.openGroup == g) act.switcher.closeGroupSheet();
+        act.switcher.updateTabUi();
     }
 
     // Closes a tab; if it was on screen, its opener comes back (selected first, so nothing in between counts as a tab switch).
