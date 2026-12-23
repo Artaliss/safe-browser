@@ -1,6 +1,10 @@
 package com.safebrowser;
 
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Message;
+import android.view.ViewGroup;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -9,6 +13,7 @@ import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import java.util.Collections;
+import java.util.function.Consumer;
 
 import static com.safebrowser.Hosts.isGoogle;
 import static com.safebrowser.Hosts.isYouTube;
@@ -62,6 +67,21 @@ final class WebViews {
         w.setOnTouchListener((v, e) -> act.fingers.onTouch(w, e));
         w.setOnScrollChangeListener((v, x, y, oldX, oldY) -> act.bars.onPageScroll(w, y, oldY));
         return w;
+    }
+
+    // Takes a WebView off the screen and frees it.
+    static void destroy(WebView v) {
+        if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
+        v.destroy();
+    }
+
+    // The link under the last touch, or null. WebView hands it to the main thread a moment later.
+    static void linkUnderTouch(WebView w, Consumer<String> got) {
+        Message msg = new Handler(Looper.getMainLooper(), m -> {
+            got.accept(m.getData().getString("url"));
+            return true;
+        }).obtainMessage();
+        w.requestFocusNodeHref(msg);
     }
 
     // What a tab does once its page has finished loading.

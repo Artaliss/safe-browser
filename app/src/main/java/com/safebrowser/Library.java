@@ -45,7 +45,7 @@ final class Library {
     }
 
     void showBookmarks() {
-        showList(act.getString(R.string.bookmarks), act.load("bookmarks"), false, null, null);
+        showList(act.getString(R.string.bookmarks), act.load("bookmarks"));
     }
 
     History history() {
@@ -205,19 +205,18 @@ final class Library {
         return fmt.format(new java.util.Date(t));
     }
 
-    private void showList(String title, JSONArray items, boolean newestFirst, String extra, Runnable extraAction) {
+    private void showList(String title, JSONArray items) {
         int n = items.length();
         String[] names = new String[n];
         String[] urls = new String[n];
         for (int i = 0; i < n; i++) {
-            JSONArray e = items.optJSONArray(newestFirst ? n - 1 - i : i);
+            JSONArray e = items.optJSONArray(i);
             urls[i] = e.optString(1);
             names[i] = e.optString(0).isEmpty() ? urls[i] : e.optString(0);
         }
         AlertDialog.Builder d = new AlertDialog.Builder(act).setTitle(title).setNegativeButton(R.string.close, null);
         if (n == 0) d.setMessage(R.string.list_empty);
         else d.setItems(names, (dlg, i) -> act.guard.appLoad(act.web, urls[i]));
-        if (extra != null) d.setNeutralButton(extra, (dlg, i) -> extraAction.run());
         d.show();
     }
 

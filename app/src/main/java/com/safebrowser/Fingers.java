@@ -1,9 +1,6 @@
 package com.safebrowser;
 
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.Message;
 import android.view.MotionEvent;
 import android.webkit.WebView;
 
@@ -102,11 +99,7 @@ final class Fingers {
         if (f == null) return;
         f.upAt = android.os.SystemClock.uptimeMillis();
         if (f.moved) return;
-        Message msg = new Handler(Looper.getMainLooper(), m -> {
-            addSite(f.sites, m.getData().getString("url"));
-            return true;
-        }).obtainMessage();
-        w.requestFocusNodeHref(msg);
+        WebViews.linkUnderTouch(w, url -> addSite(f.sites, url));
     }
 
     private static void addSite(Set<String> sites, String url) {

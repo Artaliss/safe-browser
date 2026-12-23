@@ -294,10 +294,7 @@ final class Guard {
         act.blocker.requested.remove(v);
         v.stopLoading();
         // View.post never runs on a view that is not attached, so go through the main looper
-        act.ui.post(() -> {
-            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
-            v.destroy();
-        });
+        act.ui.post(() -> WebViews.destroy(v));
     }
 
     // A check that ends blocked or declined also closes the popup tab it came from, if nobody touched that tab.

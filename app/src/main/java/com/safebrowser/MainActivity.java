@@ -230,10 +230,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < content.getChildCount(); i++) if (content.getChildAt(i) instanceof WebView) left.add((WebView) content.getChildAt(i));
         for (Guard.Pending p : guard.pending.values()) if (p.dialog != null && p.dialog.isShowing()) p.dialog.dismiss();
         guard.pending.clear();
-        for (WebView v : left) {
-            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
-            v.destroy();
-        }
+        for (WebView v : left) WebViews.destroy(v);
         blocker.requested.clear();
         super.onDestroy();
     }

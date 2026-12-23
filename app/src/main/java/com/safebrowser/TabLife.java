@@ -2,7 +2,6 @@ package com.safebrowser;
 
 import android.graphics.Bitmap;
 import android.os.Bundle;
-import android.view.ViewGroup;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -83,8 +82,7 @@ final class TabLife {
         Tab t = act.tabs.tabOf.get(dead);
         if (t == null || !act.tabs.allTabs().contains(t)) { // not a tab, or already closed
             act.tabs.tabOf.remove(dead);
-            if (dead.getParent() != null) ((ViewGroup) dead.getParent()).removeView(dead);
-            dead.destroy();
+            WebViews.destroy(dead);
             return;
         }
         if (t != act.cur) {

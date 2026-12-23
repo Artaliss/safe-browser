@@ -30,19 +30,10 @@ final class PageClient extends WebViewClient {
         Tab tab = act.tabs.tabOf.get(view);
         if (tab == null) return true; // a WebView on its way out (see discard): it goes nowhere
         if (act.images.lensExactTab(view, to.toString())) return true;
-        if (!isWeb(to)) {
-            act.blocked(act.getString(R.string.blocked_app_link, to.getScheme()));
-            act.guard.appLoads.remove(view);
-            act.guard.leaveIfUntouched(tab);
-            return true;
-        }
+        if (!isWeb(to)) return stop(view, tab, act.getString(R.string.blocked_app_link, to.getScheme()));
         // redirects are only stopped for sites on the user's blacklist
-        if (act.blocker.isUserBlocked(to.getHost())) {
-            act.blocked(act.getString(R.string.blocked_user_site, baseDomain(to.getHost())));
-            act.guard.appLoads.remove(view);
-            act.guard.leaveIfUntouched(tab);
-            return true;
-        }
+        if (act.blocker.isUserBlocked(to.getHost()))
+            return stop(view, tab, act.getString(R.string.blocked_user_site, baseDomain(to.getHost())));
         // a redirect, or a script jumping without a tap, to another site: follow it out of sight, then block or ask
         String from = siteOf(view.getUrl()), site = siteOf(to.toString());
         if (!req.isRedirect()) act.guard.appLoads.remove(view); // a new navigation ends the trust an app load gave its redirects
@@ -53,6 +44,14 @@ final class PageClient extends WebViewClient {
             return true;
         }
         return false;
+    }
+
+    // A tab's own navigation that was blocked: says so, and closes a tab that a link opened for nothing else.
+    private boolean stop(WebView view, Tab tab, String why) {
+        act.blocked(why);
+        act.guard.appLoads.remove(view);
+        act.guard.leaveIfUntouched(tab);
+        return true;
     }
 
     @Override

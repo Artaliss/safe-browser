@@ -86,7 +86,7 @@ final class Blocker {
         // since dropView and discard may have removed its map, and destroyed it, a moment before.
         Map<String, Integer> seen = host == null ? null : requested.get(view);
         if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);
-        if (!lists.isAd(host) && !isUserBlocked(host)) return null;
+        if (!lists.blocks(host)) return null;
         if (!lists.isAd(host) && firstAsk(view, host)) tellBlockedSoon(view); // see tellBlocked
         return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
     }

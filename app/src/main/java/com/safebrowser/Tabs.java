@@ -2,7 +2,6 @@ package com.safebrowser;
 
 import android.content.SharedPreferences;
 import android.view.View;
-import android.view.ViewGroup;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -123,8 +122,7 @@ final class Tabs {
         act.blocker.requested.remove(v);
         t.view = null;
         t.blank = false;
-        if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
-        v.destroy();
+        WebViews.destroy(v);
     }
 
     Tab newTab(String url) {

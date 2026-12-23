@@ -7,9 +7,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.Message;
 import android.view.Menu;
 import android.view.View;
 import android.webkit.WebView;
@@ -42,11 +39,7 @@ final class Menus {
         else if (type == WebView.HitTestResult.IMAGE_TYPE) linkActions(null, extra);
         else if (type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
             // a picture inside a link (video covers, thumbnails): extra is only the picture, so ask for the link too
-            Message msg = new Handler(Looper.getMainLooper(), m -> {
-                linkActions(m.getData().getString("url"), extra);
-                return true;
-            }).obtainMessage();
-            ((WebView) v).requestFocusNodeHref(msg);
+            WebViews.linkUnderTouch((WebView) v, link -> linkActions(link, extra));
         } else if (type == WebView.HitTestResult.UNKNOWN_TYPE) {
             // ads in iframes or plain boxes give no link or image; offer to hide them unless it's ordinary text
             String x = String.valueOf(act.fingers.touchX), y = String.valueOf(act.fingers.touchY);
