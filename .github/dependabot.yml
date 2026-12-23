@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Libraries, the Android Gradle plugin and the Gradle wrapper. Each pull request runs the `check` job,
+  # so an update that needs a newer compileSdk fails there instead of on main.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+  # Actions are pinned to commit SHAs; Dependabot moves the SHA and the version comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
