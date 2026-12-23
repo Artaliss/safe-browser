@@ -119,9 +119,10 @@ public class MainActivity extends Activity {
     }
 
     // One open tab. A WebView costs memory in the app and in the renderer process all tabs share, even
-    // with nothing loaded, so only three kinds of tab hold one: the tab on screen, the tab the user just
-    // left (for DOZE_MS), and a tab still loading out of sight. Every other tab keeps only what it needs
-    // to load again when shown (see wake and sleepTab).
+    // with nothing loaded, so only a few tabs hold one: the tab on screen, the KEEP_LIVE tabs used before
+    // it, the page that opened the tab on screen, a page that would lose typed text or a video position,
+    // and tabs still loading out of sight (see restTabs). Every other tab keeps only what it needs to
+    // load again when shown (see wake and sleepTab).
     static class Tab {
         WebView view; // null while asleep
         boolean blank; // has a WebView that hasn't loaded the tab's page yet, e.g. shown while the app was in the background
@@ -131,6 +132,9 @@ public class MainActivity extends Activity {
         Bitmap icon; // favicon as it was when it last slept, for the group strip
         long loadingUntil; // uptimeMillis; opened out of sight, it keeps its WebView until its page finishes or this passes
         long rebuiltAt; // uptimeMillis when its renderer last died on screen and it was reloaded; 0 if never
+        boolean desktop; // desktop mode; every WebView the tab gets is set up for it (see applyDesktop)
+        boolean asking; // restTabs asked the page whether sleep would lose anything, and the answer isn't back
+        boolean idle; // the page answered that nothing would be lost, so restTabs puts the tab to sleep
 
         Tab(String url, String title) {
             this.url = url;
@@ -347,12 +351,12 @@ public class MainActivity extends Activity {
                 long latest = Long.parseLong(rel.getString("tag_name").substring(1));
                 String apk = rel.getJSONArray("assets").getJSONObject(0).getString("browser_download_url");
                 String notes = rel.optString("body");
-                runOnUiThread(() -> {
+                onUi(() -> {
                     if (latest > installedVersion() && apk.startsWith(DOWNLOAD_PREFIX)) offerUpdate(latest, apk, notes);
                     else if (manual) toast("เป็นเวอร์ชันล่าสุดแล้ว (build " + installedVersion() + ")");
                 });
             } catch (IOException | JSONException | RuntimeException e) {
-                if (manual) runOnUiThread(() -> toast("เช็กอัปเดตไม่ได้: " + e.getMessage()));
+                if (manual) onUi(() -> toast("เช็กอัปเดตไม่ได้: " + e.getMessage()));
             }
         }).start();
     }
@@ -394,6 +398,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (web == null) return;
+        web.resumeTimers(); // onStop paused JavaScript timers in every WebView of the app, not just this one
+        web.onResume();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         inBackground = false;
@@ -420,6 +432,74 @@ public class MainActivity extends Activity {
         } catch (JSONException ignored) {
         }
         prefs.edit().putString("tabs", out.toString()).putInt("tab", allTabs().indexOf(cur)).apply();
+    }
+
+    // Out of sight the app keeps the tab on screen loaded but paused, so a quick look at a chat app doesn't
+    // reload it, and the page that opened it, which a sign-in popup may still report back to. Every other tab
+    // sleeps, popups still loading out of sight are dropped, and JavaScript timers stop until onStart.
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (web != null) {
+            web.onPause();
+            web.pauseTimers(); // for every WebView in the app
+        }
+        for (Map.Entry<WebView, Pending> e : new ArrayList<>(pending.entrySet())) if (e.getValue().popup) discard(e.getKey());
+        sleepOtherTabs();
+    }
+
+    // Busy pages and the KEEP_LIVE tabs used last give their memory back too; the tab on screen stays.
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        sleepOtherTabs();
+        trimThumbnails(level);
+    }
+
+    // Hook for whoever owns the switcher snapshots in thumbs. For now it drops all but the current tab's once
+    // Android is about to kill apps for memory; a tab without one shows its site name instead.
+    @SuppressWarnings("deprecation")
+    private void trimThumbnails(int level) {
+        if (level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) thumbs.keySet().retainAll(Collections.singleton(cur));
+    }
+
+    // The manifest keeps this Activity through dark mode, font size, display size and language changes, so open
+    // pages survive them. The theme is chosen in onCreate, though, so a dark mode that follows the system starts over.
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        boolean night = (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        if (prefs.getInt("dark", 0) == 0 && night != dark) recreate();
+    }
+
+    // After recreate() a new Activity builds WebViews of its own. This one's must go now: left alone they keep
+    // loading pages, and their callbacks and timers would reach views and dialogs that no longer exist.
+    @Override
+    protected void onDestroy() {
+        ui.removeCallbacksAndMessages(null); // settle and cap checks, restTabs, closing untouched popups
+        if (redirectAsk != null && redirectAsk.isShowing()) redirectAsk.dismiss();
+        exitFullscreen();
+        for (Tab t : allTabs()) dropView(t);
+        // hidden popups and jump checks, plus any WebView discard() queued for destroying on the handler emptied above
+        Set<WebView> left = new HashSet<>(pending.keySet());
+        ViewGroup content = findViewById(android.R.id.content);
+        for (int i = 0; i < content.getChildCount(); i++) if (content.getChildAt(i) instanceof WebView) left.add((WebView) content.getChildAt(i));
+        for (Pending p : pending.values()) if (p.dialog != null && p.dialog.isShowing()) p.dialog.dismiss();
+        pending.clear();
+        for (WebView v : left) {
+            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
+            v.destroy();
+        }
+        requested.clear();
+        super.onDestroy();
+    }
+
+    // For work handed back from another thread. A dialog shown after this Activity is gone (recreate() for
+    // dark mode, say) would crash the app, so the work is dropped then.
+    private void onUi(Runnable r) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) r.run();
+        });
     }
 
     // Android can kill the app while it sits in the background. Keeping the history of the tab on screen
@@ -479,9 +559,10 @@ public class MainActivity extends Activity {
         return url == null || url.isEmpty() ? HOME : url;
     }
 
-    // a tab as the saved tab list keeps it: [url, title]
+    // a tab as the saved tab list keeps it: [url, title], with true after them for desktop mode
     private JSONArray savedTab(Tab t) {
-        return new JSONArray().put(urlOf(t)).put(pageTitle(t));
+        JSONArray a = new JSONArray().put(urlOf(t)).put(pageTitle(t));
+        return t.desktop ? a.put(true) : a;
     }
 
     private static String groupTitle(Group g) {
@@ -498,15 +579,24 @@ public class MainActivity extends Activity {
 
     // until onResume a tab that should wake waits, so a renderer Android just killed isn't refilled in the background
     private boolean inBackground = true;
-    // Only the tab on screen stays live. The tab the user just left is paused and keeps its page for DOZE_MS,
-    // so flipping between two tabs, or closing a link's tab to get back to the one that opened it, doesn't
-    // reload. Every other tab goes to sleep and gives up its WebView (see restTabs and sleepTab).
-    private static final long DOZE_MS = 30_000;
+    // Besides the tab on screen, the KEEP_LIVE tabs used last stay loaded (paused), so flipping between a few
+    // tabs, or closing a link's tab to get back to the one that opened it, doesn't reload. Other tabs go to
+    // sleep and give up their WebView (see restTabs and sleepTab).
+    private static final int KEEP_LIVE = 3;
+    // A page past KEEP_LIVE that holds typed text or a video position stays loaded until memory runs low or the
+    // app leaves the screen. Newer Android versions stop telling a foreground app that memory is low, so past
+    // this many such pages the oldest one sleeps anyway.
+    private static final int MAX_BUSY = 3;
+    // Tabs opened out of sight load this many at a time; the rest wait asleep (see pumpLoads). Each keeps its
+    // WebView until its page finishes, or until LOAD_MS has passed.
+    private static final int LOADS_AT_ONCE = 2;
+    private static final long LOAD_MS = 30_000;
     // a tab on screen whose renderer dies again this soon after the last such reload stays blank (see rebuildTab)
     private static final long CRASH_LOOP_MS = 10_000;
     private Tab shown; // the tab wake() last brought on screen
-    private Tab dozing; // the tab left last: paused, but loaded until dozeUntil
-    private long dozeUntil; // uptimeMillis
+    private final List<Tab> recent = new ArrayList<>(); // tabs the user left, most recent first; at most KEEP_LIVE
+    private final List<Tab> busy = new ArrayList<>(); // pages kept for typed text or a video position, oldest first
+    private final List<Tab> loadQueue = new ArrayList<>(); // tabs opened out of sight still waiting to load, oldest first
     private final Runnable rest = this::restTabs;
 
     private void restoreTabs() {
@@ -529,11 +619,13 @@ public class MainActivity extends Activity {
         else select(all.get(Math.max(0, Math.min(prefs.getInt("tab", 0), all.size() - 1))));
     }
 
-    // A saved tab is [url, title]; versions before this one saved only the url. A restored tab has no WebView
-    // until it is first shown, so a cold start with a hundred tabs builds one WebView instead of a hundred.
+    // A saved tab is [url, title], or [url, title, true] in desktop mode; older versions saved only the url. A
+    // restored tab has no WebView until it is first shown, so a cold start with a hundred tabs builds one
+    // WebView instead of a hundred.
     private void restoreTab(JSONArray list, int i, Group g) {
         JSONArray s = list.optJSONArray(i);
         Tab t = new Tab(s != null ? s.optString(0) : list.optString(i), s != null ? s.optString(1) : "");
+        t.desktop = s != null && s.optBoolean(2);
         if (g != null) g.tabs.add(t);
         else entries.add(t);
     }
@@ -541,6 +633,15 @@ public class MainActivity extends Activity {
     private void attach(Tab t, WebView v) {
         t.view = v;
         tabOf.put(v, t);
+        requested.putIfAbsent(v, new ConcurrentHashMap<>()); // a popup keeps the counts hidden() started for it
+    }
+
+    // Desktop mode belongs to the tab, so each WebView it gets (after a sleep, say) is set up the same way.
+    private void applyDesktop(Tab t) {
+        WebSettings s = t.view.getSettings();
+        s.setUserAgentString(t.desktop ? DESKTOP_UA : null);
+        s.setUseWideViewPort(t.desktop);
+        s.setLoadWithOverviewMode(t.desktop);
     }
 
     // Destroys the tab's WebView, if it has one, and its page and memory go with it.
@@ -560,8 +661,12 @@ public class MainActivity extends Activity {
     private void wake(Tab t) {
         if (t != shown) leaveTab(shown);
         shown = t;
+        recent.remove(t); // back among them once the user moves on (see leaveTab)
+        busy.remove(t);
+        t.asking = t.idle = false; // its page is asked again, if need be, once it is off screen
         if (t.view == null) {
             attach(t, createWebView());
+            if (t.desktop) applyDesktop(t);
             t.blank = true;
         }
         t.view.onResume(); // it was paused if the user left it a moment ago
@@ -575,7 +680,8 @@ public class MainActivity extends Activity {
         if (!t.blank) return;
         String url = urlOf(t);
         t.blank = false;
-        t.view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        // a tab opened out of sight that never got its turn to load holds a new link, not a page to restore
+        if (!loadQueue.remove(t)) t.view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
         Bundle state = t.state;
         t.state = null;
         // a bundle can restore an empty history, which loads nothing
@@ -588,21 +694,27 @@ public class MainActivity extends Activity {
 
     private Tab newTab(String url, Group group, boolean focus) {
         Tab t = new Tab(url, "");
-        attach(t, createWebView());
+        if (focus) attach(t, createWebView());
         if (group != null && entries.contains(group)) group.tabs.add(t);
         else entries.add(t);
         if (focus) select(t);
         else {
-            // loading out of sight, it keeps its WebView until the page finishes, or for as long as a dozing tab
-            t.loadingUntil = android.os.SystemClock.uptimeMillis() + DOZE_MS;
-            restSoon(); // so restTabs looks at it again once that time is up, even if the page never finishes
+            // Out of sight it waits asleep for a loading slot. A burst of links opened in the background would
+            // otherwise all load at once in the one renderer.
+            loadQueue.add(t);
+            restSoon(); // restTabs starts it once a slot is free (see pumpLoads)
             updateTabUi();
+            return t;
         }
         t.view.loadUrl(url);
         return t;
     }
 
     private void select(Tab t) {
+        if (t != cur) { // fullscreen video and the ad picker belong to the tab being left
+            exitFullscreen();
+            stopPicker();
+        }
         if (cur != null && cur != t && allTabs().contains(cur)) thumbs.put(cur, snapshot(web));
         // A tab a link opened closes on back only while the user moves along links and back. Picking some
         // other tab turns both into ordinary kept tabs, where back leaves the app.
@@ -624,6 +736,11 @@ public class MainActivity extends Activity {
     }
 
     private void closeTab(Tab t) {
+        closeTab(t, true);
+    }
+
+    // refresh false leaves updateTabUi to the caller, for closing many tabs at once
+    private void closeTab(Tab t, boolean refresh) {
         List<Tab> order = allTabs();
         int at = order.indexOf(t);
         Group g = groupOf(t);
@@ -638,8 +755,11 @@ public class MainActivity extends Activity {
         openedFrom.values().removeIf(o -> o == t); // tabs it opened become kept tabs, since back can't return to it
         selected.remove(t);
         dropView(t);
+        recent.remove(t);
+        busy.remove(t);
+        loadQueue.remove(t);
+        restSoon(); // if it was loading out of sight, a queued tab can take its slot
         if (t == shown) shown = null;
-        if (t == dozing) dozing = null;
         if (t == cur) {
             cur = null;
             web = null;
@@ -652,12 +772,31 @@ public class MainActivity extends Activity {
                 order = allTabs();
                 select(order.get(Math.min(at, order.size() - 1)));
             }
-        } else updateTabUi();
+        } else if (refresh) updateTabUi();
     }
 
     private void closeEntry(Object entry) {
         selected.remove(entry);
-        for (Tab t : new ArrayList<>(tabsOf(entry))) closeTab(t);
+        List<Tab> gone = new ArrayList<>(tabsOf(entry));
+        if (gone.contains(cur)) {
+            // Land outside the entry first. Otherwise closeTab would select, and so load, each of its tabs in turn.
+            List<Tab> order = allTabs();
+            int first = order.indexOf(gone.get(0)), last = order.indexOf(gone.get(gone.size() - 1));
+            if (last + 1 < order.size()) select(order.get(last + 1));
+            else if (first > 0) select(order.get(first - 1));
+            else newTab(HOME);
+        }
+        for (Tab t : gone) closeTab(t, false);
+        updateTabUi();
+    }
+
+    private void confirmCloseAll() {
+        new AlertDialog.Builder(this)
+                .setTitle("ปิดแท็บทั้งหมด " + allTabs().size() + " แท็บ?")
+                .setMessage("ปิดแล้วเปิดคืนไม่ได้")
+                .setPositiveButton("ปิดทั้งหมด", (d, w) -> closeAllTabs())
+                .setNegativeButton("ยกเลิก", null)
+                .show();
     }
 
     private void closeAllTabs() {
@@ -667,7 +806,10 @@ public class MainActivity extends Activity {
         selected.clear();
         openedFrom.clear();
         lensExact.clear();
-        cur = shown = dozing = null;
+        recent.clear();
+        busy.clear();
+        loadQueue.clear();
+        cur = shown = null;
         web = null;
         newTab(HOME);
         hideSwitcher();
@@ -716,19 +858,36 @@ public class MainActivity extends Activity {
             Bundle state = new Bundle();
             t.state = v.saveState(state) != null ? state : null; // the history lives outside the renderer, so it survives
         }
-        if (dozing == t) dozing = null;
+        busy.remove(t);
+        t.asking = t.idle = false;
         t.loadingUntil = 0;
         dropView(t);
     }
 
-    // The user moved off this tab: its video, sound and animations stop now, and it sleeps after DOZE_MS.
+    // The user moved off this tab: its video, sound and animations stop now, and it becomes the most recent of
+    // the KEEP_LIVE tabs that stay loaded. The one it pushes out of them may sleep (see restTabs).
     private void leaveTab(Tab t) {
         if (t == null || t.view == null || !allTabs().contains(t)) return; // closed, or asleep already
         t.held = false; // coming back to it is a new try
         t.view.onPause();
-        dozing = t;
-        dozeUntil = android.os.SystemClock.uptimeMillis() + DOZE_MS;
-        restSoon(); // the tab that dozed before this one sleeps now
+        recent.remove(t);
+        recent.add(0, t);
+        while (recent.size() > KEEP_LIVE) recent.remove(KEEP_LIVE);
+        restSoon();
+    }
+
+    // Puts every tab but the one on screen to sleep, busy pages included, when the app leaves the screen or memory
+    // runs low. The page that opened the tab on screen stays, as in restTabs. Loads cut short go back in the queue.
+    private void sleepOtherTabs() {
+        long now = android.os.SystemClock.uptimeMillis();
+        Tab opener = openedFrom.get(cur);
+        List<Tab> cut = new ArrayList<>();
+        for (Tab t : allTabs()) {
+            if (t == cur || t == opener || t.view == null) continue;
+            if (now < t.loadingUntil) cut.add(t);
+            sleepTab(t);
+        }
+        loadQueue.addAll(0, cut);
     }
 
     private void restSoon() {
@@ -736,21 +895,76 @@ public class MainActivity extends Activity {
         ui.post(rest); // never from inside select() or a WebView callback, which may still use the tab
     }
 
-    // Puts every tab that holds a WebView to sleep, except the one on screen and three that wait: the dozing
-    // tab until its time is up, a tab opened out of sight until its page finishes, and a tab whose jump is
-    // still followed out of sight, since land() loads the result into it. Nothing sleeps while the app is in
-    // the background; onResume runs this again.
+    // Puts tabs that hold a WebView to sleep, except the one on screen and these: the KEEP_LIVE tabs used last;
+    // the page that opened the tab on screen, since a sign-in or payment popup may still post back to it; a
+    // tab opened out of sight until its page finishes; a tab whose jump is still followed out of sight, since
+    // land() loads the result into it; and a page that would lose typed text or a video position (see
+    // askBusy). Then it starts queued loads. Nothing sleeps while the app is in the background; onStop has
+    // done that already, and onResume runs this again.
     private void restTabs() {
         if (inBackground) return;
         long now = android.os.SystemClock.uptimeMillis(), next = Long.MAX_VALUE;
+        Tab opener = openedFrom.get(cur);
         for (Tab t : allTabs()) {
-            if (t == cur || t.view == null) continue;
-            if (t == dozing && now < dozeUntil) next = Math.min(next, dozeUntil - now);
-            else if (now < t.loadingUntil) next = Math.min(next, t.loadingUntil - now);
+            if (t == cur || t.view == null || t == opener || recent.contains(t) || busy.contains(t)) continue;
+            if (now < t.loadingUntil) next = Math.min(next, t.loadingUntil - now);
             else if (checking(t)) next = Math.min(next, 5000);
-            else sleepTab(t);
+            else if (t.idle || t.blank) sleepTab(t);
+            else if (!t.asking) askBusy(t);
         }
+        if (pumpLoads()) next = Math.min(next, LOAD_MS);
         if (next < Long.MAX_VALUE) ui.postDelayed(rest, next);
+    }
+
+    // true when sleep would lose something: text the user changed in a field (search boxes don't count), a
+    // focused editor with text in it, or a video or sound, not muted, that has started and not ended. A page
+    // that fills a field from a script looks the same as typing, so such a page may be kept for nothing.
+    private static final String BUSY_JS = "(function(){var f=[].some.call(document.querySelectorAll('input,textarea'),function(e){"
+            + "if(e.type==='search'||e.getAttribute('role')==='combobox'"
+            + "||/^(hidden|button|submit|reset|image|checkbox|radio|range|color|file)$/.test(e.type))return false;"
+            + "return e.value.trim()!==''&&e.value!==e.defaultValue;});"
+            + "var a=document.activeElement;if(a&&a.isContentEditable&&(a.innerText||'').trim())f=true;"
+            + "return f||[].some.call(document.querySelectorAll('video,audio'),function(m){"
+            + "return m.currentTime>0&&!m.ended&&!m.muted;});})()";
+
+    // Asks the page whether sleep would lose anything. A busy page stays loaded until onStop or onTrimMemory;
+    // past MAX_BUSY of them, the oldest sleeps. Scripts in iframes aren't asked, so a video in an embedded
+    // player doesn't count.
+    private void askBusy(Tab t) {
+        WebView v = t.view;
+        t.asking = true;
+        v.evaluateJavascript(BUSY_JS, r -> {
+            if (t.view != v || !t.asking) return; // asleep, closed or back on screen since
+            t.asking = false;
+            if ("true".equals(r)) {
+                busy.add(t);
+                if (busy.size() > MAX_BUSY) sleepTab(busy.get(0));
+            } else t.idle = true;
+            restSoon();
+        });
+    }
+
+    // Starts queued tabs, oldest first, while fewer than LOADS_AT_ONCE tabs load out of sight. True if it started one.
+    private boolean pumpLoads() {
+        long now = android.os.SystemClock.uptimeMillis();
+        int running = 0;
+        for (Tab t : allTabs()) if (t != cur && t.view != null && now < t.loadingUntil) running++;
+        boolean started = false;
+        for (int i = 0; i < loadQueue.size() && running < LOADS_AT_ONCE; ) {
+            Tab t = loadQueue.get(i);
+            if (t == cur || t.view != null) { // has a WebView already, so fill() loads it once it is on screen
+                i++;
+                continue;
+            }
+            loadQueue.remove(i);
+            attach(t, createWebView());
+            if (t.desktop) applyDesktop(t);
+            t.loadingUntil = now + LOAD_MS;
+            t.view.loadUrl(urlOf(t));
+            running++;
+            started = true;
+        }
+        return started;
     }
 
     // a hidden WebView is following where this tab is being sent (see checkJump)
@@ -794,7 +1008,7 @@ public class MainActivity extends Activity {
 
     private void removeFromGroup(Group g, Tab t) {
         int at = entries.indexOf(g);
-        g.tabs.remove(t);
+        if (at < 0 || !g.tabs.remove(t)) return; // the group or the tab went while a menu was open
         entries.add(at + 1, t);
         if (g.tabs.isEmpty()) entries.remove(g);
         updateTabUi();
@@ -802,6 +1016,7 @@ public class MainActivity extends Activity {
 
     private void ungroup(Group g) {
         int at = entries.indexOf(g);
+        if (at < 0) return; // gone while its menu was open
         entries.remove(at);
         entries.addAll(at, g.tabs);
         if (openGroup == g) closeGroupSheet();
@@ -828,7 +1043,8 @@ public class MainActivity extends Activity {
         toast("จัด " + picked.size() + " แท็บเป็นกลุ่มแล้ว");
     }
 
-    private void chooseGroupForCurrent() {
+    // t is the tab the menu was opened for; a popup that lands meanwhile becomes cur instead
+    private void chooseGroupFor(Tab t) {
         List<Group> groups = new ArrayList<>();
         for (Object e : entries) if (e instanceof Group) groups.add((Group) e);
         CharSequence[] names = new CharSequence[groups.size() + 1];
@@ -837,9 +1053,9 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("เพิ่มแท็บลงในกลุ่ม")
                 .setItems(names, (d, i) -> {
-                    Tab t = cur;
+                    if (!entries.contains(t)) return; // closed, or put in a group, since the dialog opened
                     if (i == 0) ensureGroup(t);
-                    else {
+                    else if (entries.contains(groups.get(i - 1))) {
                         entries.remove(t);
                         groups.get(i - 1).tabs.add(t);
                         updateTabUi();
@@ -900,7 +1116,7 @@ public class MainActivity extends Activity {
                 setSelecting(true);
                 toast("แตะเลือกแท็บที่จะรวมกลุ่ม แล้วกด \"จัดกลุ่ม\" ด้านบน");
             });
-            add(p.getMenu(), "ปิดแท็บทั้งหมด", this::closeAllTabs);
+            add(p.getMenu(), "ปิดแท็บทั้งหมด", this::confirmCloseAll);
             p.show();
         });
 
@@ -930,7 +1146,7 @@ public class MainActivity extends Activity {
             add(p.getMenu(), "ยกเลิกการจัดกลุ่ม", () -> ungroup(g));
             add(p.getMenu(), "ปิดกลุ่ม", () -> {
                 closeGroupSheet();
-                closeEntry(g);
+                if (entries.contains(g)) closeEntry(g); // an ungrouped group still lists its old tabs
             });
             p.show();
         });
@@ -1024,7 +1240,8 @@ public class MainActivity extends Activity {
                 t.setCompoundDrawables(b, null, null, null);
             } else {
                 String host = Uri.parse(urlOf(tab)).getHost();
-                t.setText(host == null || host.isEmpty() ? "?" : host.replaceFirst("^www\\.", "").substring(0, 1).toUpperCase());
+                String name = host == null ? "" : host.replaceFirst("^www\\.", ""); // a host of just "www." leaves nothing
+                t.setText(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase());
             }
             int pad = Math.round(10 * d);
             t.setPadding(pad, 0, pad, 0);
@@ -1260,8 +1477,12 @@ public class MainActivity extends Activity {
         @Override
         public int getMovementFlags(RecyclerView rv, RecyclerView.ViewHolder vh) {
             if (selecting && !inSheet) return 0;
+            // a group card doesn't swipe away: one stray swipe would close every tab in it, with no undo
+            int pos = vh.getBindingAdapterPosition();
+            List<?> items = ((CardAdapter) rv.getAdapter()).items;
+            boolean group = pos >= 0 && pos < items.size() && items.get(pos) instanceof Group;
             return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT,
-                    ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
+                    group ? 0 : ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
         }
 
         @Override
@@ -1448,7 +1669,7 @@ public class MainActivity extends Activity {
                     // with no hop seen before it, the first page is the link itself, so it counts as the user's pick
                     if (!url.startsWith("about:") && follow(view, p, url, p.hops > 0)) {
                         p.landed = url;
-                        requested.remove(view);
+                        clearRequested(view);
                     }
                     return;
                 }
@@ -1462,13 +1683,16 @@ public class MainActivity extends Activity {
                     tab.state = null;
                 }
                 if (view == web && !bar.hasFocus()) bar.setText(url);
-                requested.remove(view);
+                clearRequested(view);
             }
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 String host = req.getUrl().getHost();
-                if (host != null) requested.computeIfAbsent(view, k -> new ConcurrentHashMap<>()).merge(host.toLowerCase(), 1, Integer::sum);
+                // Counts only into a map the main thread made (see attach). One made here could outlive the WebView,
+                // since dropView and discard may have removed its map, and destroyed it, a moment before.
+                Map<String, Integer> seen = host == null ? null : requested.get(view);
+                if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);
                 if (!isAd(host, adHosts) && !isUserBlocked(host)) return null;
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
@@ -1608,6 +1832,7 @@ public class MainActivity extends Activity {
         String site = siteOf(from.getUrl());
         if (!site.isEmpty()) p.sites.add(site);
         pending.put(v, p);
+        requested.put(v, new ConcurrentHashMap<>());
         v.setAlpha(0);
         v.setFocusable(false);
         v.setFocusableInTouchMode(false);
@@ -1718,6 +1943,8 @@ public class MainActivity extends Activity {
         String url = w.getUrl();
         Tab t = new Tab(url == null ? "" : url, "");
         attach(t, w);
+        // its page has loaded already, so the tab takes the mode the WebView has rather than its opener's
+        t.desktop = DESKTOP_UA.equals(w.getSettings().getUserAgentString());
         boolean open = opener != null && allTabs().contains(opener);
         Group g = open ? groupOf(opener) : null;
         if (g != null) g.tabs.add(t);
@@ -2061,9 +2288,9 @@ public class MainActivity extends Activity {
                     b = decodeScaled(readAll(in));
                 }
                 if (b == null) throw new IOException("not an image");
-                runOnUiThread(() -> searchImage(b));
+                onUi(() -> searchImage(b));
             } catch (IOException | RuntimeException e) {
-                runOnUiThread(() -> newTab("https://lens.google.com/uploadbyurl?url=" + Uri.encode(imageUrl), g, true));
+                onUi(() -> newTab("https://lens.google.com/uploadbyurl?url=" + Uri.encode(imageUrl), g, true));
             }
         }).start();
     }
@@ -2242,7 +2469,9 @@ public class MainActivity extends Activity {
         Menu m = p.getMenu();
         String url = web.getUrl();
         boolean marked = url != null && indexOf(load("bookmarks"), url) >= 0;
-        boolean desktop = DESKTOP_UA.equals(web.getSettings().getUserAgentString());
+        Tab tab = cur; // what the menu is for; a popup that lands while it is open becomes cur instead
+        Group group = groupOf(tab);
+        boolean desktop = tab.desktop;
         // everyday actions on top, the rest folded into three submenus
         if (web.canGoForward()) add(m, "ไปข้างหน้า", web::goForward);
         add(m, "แท็บใหม่", () -> newTab(HOME));
@@ -2257,9 +2486,11 @@ public class MainActivity extends Activity {
         Menu page = m.addSubMenu("หน้านี้ ›");
         add(page, "แชร์", this::share);
         add(page, desktop ? "✓ เวอร์ชันเดสก์ท็อป" : "เวอร์ชันเดสก์ท็อป", this::toggleDesktop);
-        if (groupOf(cur) == null) add(page, "เพิ่มแท็บลงในกลุ่ม", this::chooseGroupForCurrent);
-        else add(page, "เอาแท็บออกจากกลุ่ม", () -> removeFromGroup(groupOf(cur), cur));
-        add(page, "ปิดแท็บนี้", () -> closeTab(cur));
+        if (group == null) add(page, "เพิ่มแท็บลงในกลุ่ม", () -> chooseGroupFor(tab));
+        else add(page, "เอาแท็บออกจากกลุ่ม", () -> removeFromGroup(group, tab));
+        add(page, "ปิดแท็บนี้", () -> {
+            if (allTabs().contains(tab)) closeTab(tab);
+        });
         add(page, "หน้าแรก", () -> web.loadUrl(HOME));
 
         Menu ads = m.addSubMenu("โฆษณา / บล็อก ›");
@@ -2319,11 +2550,8 @@ public class MainActivity extends Activity {
     }
 
     private void toggleDesktop() {
-        WebSettings s = web.getSettings();
-        boolean desktop = DESKTOP_UA.equals(s.getUserAgentString());
-        s.setUserAgentString(desktop ? null : DESKTOP_UA);
-        s.setUseWideViewPort(!desktop);
-        s.setLoadWithOverviewMode(!desktop);
+        cur.desktop = !cur.desktop;
+        applyDesktop(cur);
         web.reload();
     }
 
@@ -2369,10 +2597,12 @@ public class MainActivity extends Activity {
 
     // Every outside server the current page pulled from, busiest first, so ad servers can be spotted and blocked.
     private void showRequested() {
-        Map<String, Integer> seen = requested.get(web);
+        Map<String, Integer> counting = requested.get(web);
+        // a copy, since the network thread keeps counting and the sort needs counts that hold still
+        Map<String, Integer> seen = counting == null ? new HashMap<>() : new HashMap<>(counting);
         String site = siteOf(web.getUrl());
         List<String> hosts = new ArrayList<>();
-        if (seen != null) for (String h : seen.keySet()) if (!baseDomain(h).equals(site)) hosts.add(h);
+        for (String h : seen.keySet()) if (!baseDomain(h).equals(site)) hosts.add(h);
         hosts.sort((a, b) -> seen.get(b) - seen.get(a));
         String[] rows = new String[hosts.size()];
         for (int i = 0; i < rows.length; i++) {
@@ -2412,6 +2642,12 @@ public class MainActivity extends Activity {
                     .show();
         });
         d.show();
+    }
+
+    // A new page starts a new count. The map itself stays, since only the main thread may add one (see attach).
+    private void clearRequested(WebView v) {
+        Map<String, Integer> seen = requested.get(v);
+        if (seen != null) seen.clear();
     }
 
     private void saveBlocked() {
@@ -2676,14 +2912,20 @@ public class MainActivity extends Activity {
             sub.setAlpha(0.6f);
             card.addView(name);
             card.addView(sub);
-            int at = i;
             card.setOnClickListener(v -> {
                 dlg[0].dismiss();
                 web.loadUrl(url);
             });
             card.setOnLongClickListener(v -> {
+                // found by url and time: pages that finished loading since the list opened have shifted every index
                 JSONArray now = load("history");
-                now.remove(at);
+                for (int k = now.length() - 1; k >= 0; k--) {
+                    JSONArray x = now.optJSONArray(k);
+                    if (x != null && url.equals(x.optString(1)) && x.optLong(2, 0) == t) {
+                        now.remove(k);
+                        break;
+                    }
+                }
                 save("history", now);
                 dlg[0].dismiss();
                 showHistory();
@@ -2697,16 +2939,34 @@ public class MainActivity extends Activity {
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(list);
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("ประวัติ").setNegativeButton("ปิด", null)
-                .setNeutralButton("ล้างข้อมูลทั้งหมด", (x, y) -> {
-                    prefs.edit().remove("history").apply();
-                    CookieManager.getInstance().removeAllCookies(null);
-                    WebStorage.getInstance().deleteAllData();
-                    web.clearCache(true);
-                    toast("ล้างประวัติ คุกกี้ และแคชแล้ว");
-                });
+                .setNeutralButton("ล้างข้อมูลทั้งหมด", (x, y) -> confirmClearData());
         if (h.length() == 0) b.setMessage("ยังไม่มีรายการ");
         else b.setView(scroll);
         dlg[0] = b.show();
+    }
+
+    private void confirmClearData() {
+        new AlertDialog.Builder(this)
+                .setTitle("ล้างข้อมูลทั้งหมด?")
+                .setMessage("ประวัติ คุกกี้ แคช และข้อมูลที่เว็บเก็บไว้ในเครื่องจะหายหมด ทุกเว็บที่ล็อกอินไว้จะออกจากระบบ "
+                        + "แท็บที่เปิดอยู่จะกดย้อนกลับไปหน้าก่อนๆ ไม่ได้ และรูปตัวอย่างของแท็บจะหายไปด้วย")
+                .setPositiveButton("ล้างเลย", (d, w) -> clearData())
+                .setNegativeButton("ยกเลิก", null)
+                .show();
+    }
+
+    private void clearData() {
+        prefs.edit().remove("history").apply();
+        CookieManager.getInstance().removeAllCookies(null);
+        WebStorage.getInstance().deleteAllData();
+        web.clearCache(true);
+        // a sleeping tab's back history and every switcher snapshot hold pages seen too
+        for (Tab t : allTabs()) {
+            t.state = null;
+            if (t.view != null) t.view.clearHistory();
+        }
+        thumbs.clear();
+        toast("ล้างประวัติ คุกกี้ และแคชแล้ว");
     }
 
     private static String dayLabel(long t, java.text.DateFormat fmt) {
