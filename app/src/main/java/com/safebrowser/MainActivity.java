@@ -1,5 +1,7 @@
 package com.safebrowser;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -64,7 +66,9 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
@@ -79,6 +83,7 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -94,6 +99,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
@@ -108,7 +116,13 @@ public class MainActivity extends Activity {
     private static final String[] GROUP_COLOR_NAMES = {"เทา", "น้ำเงิน", "แดง", "เหลือง", "เขียว", "ชมพู", "ม่วง", "ฟ้า", "ส้ม"};
     private static final int BLUE = 0xFF1A73E8;
 
+    // a random positive number that names a tab or group in the switcher's adapters and a tab's snapshot file
+    static long newId() {
+        return ThreadLocalRandom.current().nextLong() & Long.MAX_VALUE;
+    }
+
     static class Group {
+        final long id = newId();
         String name = "";
         int color;
         final List<Tab> tabs = new ArrayList<>();
@@ -123,6 +137,7 @@ public class MainActivity extends Activity {
     // left (for DOZE_MS), and a tab still loading out of sight. Every other tab keeps only what it needs
     // to load again when shown (see wake and sleepTab).
     static class Tab {
+        long id = newId(); // kept in the saved tab list, so a restored tab finds its snapshot again
         WebView view; // null while asleep
         boolean blank; // has a WebView that hasn't loaded the tab's page yet, e.g. shown while the app was in the background
         boolean held; // blank because its renderer died twice in a row on screen; loads on a pull-down or when the user comes back to it
@@ -158,9 +173,22 @@ public class MainActivity extends Activity {
     private Group openGroup; // group whose sheet is showing
     private boolean selecting;
     private final List<Object> selected = new ArrayList<>();
-    private final Map<Tab, Bitmap> thumbs = new HashMap<>();
+    private ThumbCache thumbs; // switcher snapshots (see snapshot)
     private ProgressBar progress;
     private SharedPreferences prefs;
+    // the open tabs live in a prefs file of their own, so saving them doesn't rewrite bookmarks and the rest
+    private SharedPreferences tabPrefs;
+    private String savedTabs; // the tab list as last written, so an unchanged list isn't written again
+    private int savedTab = -1;
+    private History history; // see history()
+    // file work for snapshots and history, one job at a time in order, at background priority so it never
+    // competes with scrolling; shared by every activity instance
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        r.run();
+    }, "io"));
+    private boolean docStart; // WebView can add scripts at document start
+    private String startScript, cleanScript; // see onCreate
     private boolean dark;
     private final Set<String> adHosts = new HashSet<>();
     // sites the user blocked by hand; read from the WebView network thread too
@@ -170,56 +198,96 @@ public class MainActivity extends Activity {
     // popup's counts carry over when it becomes a tab.
     private final Map<WebView, Map<String, Integer>> requested = new ConcurrentHashMap<>();
 
-    // Removes full-screen click-hijack layers (transparent links, ad iframes, empty boxes) a few times while the page settles.
-    private static final String UNCOVER_AUTO = "(function(){function k(){var w=innerWidth,h=innerHeight;"
-            + "document.querySelectorAll('body a,body div,body iframe').forEach(function(e){var s=getComputedStyle(e);"
-            + "if(s.position!=='fixed'||(parseInt(s.zIndex)||0)<100)return;var r=e.getBoundingClientRect();"
-            + "if(r.width<w*.8||r.height<h*.8)return;"
-            + "if(e.querySelector('input,textarea,[contenteditable]')||e.contains(document.activeElement))return;"
-            + "if(e.tagName!=='DIV'||(!(e.innerText||'').trim()&&!e.querySelector('video,img,canvas')))e.remove();});}"
-            + "k();var n=0,t=setInterval(function(){k();if(++n>10)clearInterval(t)},1500);})()";
+    // Removes full-screen click-hijack layers (transparent links, ad iframes, empty boxes) while the page settles.
+    // Only what lies under the middle and four inner corners of the screen gets looked at, since a layer that
+    // big covers all five, and the look repeats after the page changes, at most every 0.8 s, for 15 s.
+    private static final String UNCOVER_AUTO = "(function(){if(window.__sbUncover)return;window.__sbUncover=1;var D=document;"
+            + "function cover(e,w,h){if(!/^(A|DIV|IFRAME)$/.test(e.tagName)||!D.body||!D.body.contains(e))return false;"
+            + "var s=getComputedStyle(e);if(s.position!=='fixed'||(parseInt(s.zIndex)||0)<100)return false;"
+            + "var r=e.getBoundingClientRect();if(r.width<w*.8||r.height<h*.8)return false;"
+            + "if(e.querySelector('input,textarea,[contenteditable]')||e.contains(D.activeElement))return false;"
+            + "return e.tagName!=='DIV'||(!(e.innerText||'').trim()&&!e.querySelector('video,img,canvas'));}"
+            + "function k(){var w=innerWidth,h=innerHeight,P=[.5,.5,.2,.2,.8,.2,.2,.8,.8,.8];"
+            + "for(var i=0;i<P.length;i+=2){var l=D.elementsFromPoint(w*P[i],h*P[i+1]);"
+            + "for(var j=0;j<l.length;j++)if(cover(l[j],w,h))l[j].remove();}}"
+            + "var t=0,o=new MutationObserver(function(){if(!t)t=setTimeout(function(){t=0;k();},800);});"
+            + "o.observe(D.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});"
+            + "k();setTimeout(function(){o.disconnect();clearTimeout(t);},15000);})()";
     // Manual version from the menu: drops every big fixed layer and unlocks scrolling.
     // YouTube serves its video ads from the same hosts as the videos, so host blocking can't catch them:
     // jump each ad to its end (muted), press skip / close buttons, and unmute once the real video is back.
-    private static final String SKIP_YT_ADS = "(function(){if(window.__sbAd)return;window.__sbAd=1;var m=0;setInterval(function(){"
-            + "var v=document.querySelector('video'),ad=document.querySelector('.ad-showing,.ad-interrupting');"
+    // The check stops while the page is hidden (a tab the user left, or the app in the background).
+    private static final String SKIP_YT_ADS = "(function(){if(window.__sbAd)return;window.__sbAd=1;var D=document,m=0,T=0;"
+            + "function tick(){var v=D.querySelector('video'),ad=D.querySelector('.ad-showing,.ad-interrupting');"
             + "if(ad&&v){if(!v.muted){v.muted=true;m=1;}if(isFinite(v.duration))v.currentTime=v.duration;}"
             + "else if(m&&v){v.muted=false;m=0;}"
-            + "document.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytp-ad-overlay-close-button')"
-            + ".forEach(function(b){b.click();});},500);})()";
-    // Blocking a host only empties the ad; its box (often with a close button) stays. Every 0.7 s this hides
-    // anything still pointing at a blocked host together with its wrapper, fast-forwards ads in other sites'
-    // video players (JW, Video.js, VAST...) and presses their "skip ad" buttons. H = blocked host suffixes.
-    private static final String AD_CLEAN = "(function(H){if(window.__sbClean)return;window.__sbClean=1;"
-            + "function bad(u){if(!u)return false;var h;try{h=new URL(u,location.href).hostname;}catch(x){return false;}"
-            + "for(var i=0;i<H.length;i++)if(h===H[i]||h.endsWith('.'+H[i]))return true;return false;}"
+            + "D.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytp-ad-overlay-close-button')"
+            + ".forEach(function(b){b.click();});}"
+            + "function run(){if(D.hidden){clearInterval(T);T=0;}else if(!T)T=setInterval(tick,500);}"
+            + "D.addEventListener('visibilitychange',run);run();})()";
+    // Blocking a host only empties the ad; its box (often with a close button) stays. This hides anything still
+    // pointing at a blocked host together with its wrapper, fast-forwards ads in other sites' video players
+    // (JW, Video.js, VAST...) and presses their "skip ad" buttons. H is the app's own host list, which ships in
+    // the APK anyway. The user's block list never goes into pages: window.__sbBad later adds only the hosts on it
+    // that the page itself asked for (see tellBlocked). It runs once per document, at document start where
+    // WebView supports that. It only works after the page changed or while a video is on it, and never while
+    // the page is hidden.
+    private static final String AD_CLEAN = "(function(H){var W=window,D=document;if(W.__sbClean)return;"
+            + "Object.defineProperty(W,'__sbClean',{value:1});"
+            // page scripts run after this and may replace these builtins, so the originals are kept here
+            + "var C=Function.prototype.call,ends=C.bind(String.prototype.endsWith),cut=C.bind(String.prototype.slice),"
+            + "dot=C.bind(String.prototype.indexOf),U=URL,hostOf=C.bind(Object.getOwnPropertyDescriptor(U.prototype,'hostname').get),"
+            + "S=Object.create(null),G=1,T=0,dirty=1;for(var i=0;i<H.length;i++)S[H[i]]=1;"
+            // a host matches itself and its subdomains; "ads.example.com." is the same host as "ads.example.com"
+            + "function bad(u){if(!u)return false;var h;try{h=hostOf(new U(u,location.href));}catch(x){return false;}"
+            + "while(ends(h,'.'))h=cut(h,0,-1);"
+            + "for(;;){if(S[h]===1)return true;var k=dot(h,'.');if(k<0)return false;h=cut(h,k+1);}}"
             + "function area(e){var r=e.getBoundingClientRect();return r.width*r.height;}"
             + "function hide(e){var t=e,a=Math.max(area(e),1),p;"
-            + "while((p=t.parentElement)&&p!==document.body&&!p.querySelector('video')&&area(p)<=Math.max(a*1.6,a+20000))t=p;"
-            + "for(p=t;p&&p!==document.body;p=p.parentElement){var s=getComputedStyle(p).position;"
+            + "while((p=t.parentElement)&&p!==D.body&&!p.querySelector('video')&&area(p)<=Math.max(a*1.6,a+20000))t=p;"
+            + "for(p=t;p&&p!==D.body;p=p.parentElement){var s=getComputedStyle(p).position;"
             + "if(s==='fixed'||s==='sticky'){if(area(p)<innerWidth*innerHeight*.4)t=p;break;}}"
             + "t.style.setProperty('display','none','important');}"
             + "var AD=/(^|[-_])(ad-?showing|ad-?playing|ad-?interrupting|flag-ads|ad-?mode|ads?-?active|linear-?ad|preroll|pre-roll|vast|ima|videoad|video-ad)([-_]|$)/i;"
-            + "function inAd(v){for(var p=v,n=0;p&&n<6;n++,p=p.parentElement){"
+            // the player element flagged as showing an ad, or null
+            + "function adBox(v){for(var p=v,n=0;p&&n<6;n++,p=p.parentElement){"
             + "var t=((typeof p.className==='string'?p.className:'')+' '+(p.id||'')).split(/\\s+/);"
-            + "for(var i=0;i<t.length;i++)if(t[i]&&AD.test(t[i]))return true;}return false;}"
+            + "for(var i=0;i<t.length;i++)if(t[i]&&AD.test(t[i]))return p;}return null;}"
             // no digits allowed, so countdowns like "ข้ามได้ใน 3" wait until the real button shows
-            + "var SKIP=/^(กด\\s*)?(skip|skip ads?|skip video|ข้าม|ข้ามโฆษณา|close ad|ปิดโฆษณา)\\s*[›>»▶⏭\\s]*$/i;"
-            + "function sweep(){"
-            + "document.querySelectorAll('iframe,img,embed,object,a[href]').forEach(function(e){var u=e.src||e.data||e.href;"
-            + "if(!u||e.__sb===u)return;e.__sb=u;if(bad(u))hide(e);});"
-            + "var vs=document.querySelectorAll('video');if(!vs.length)return;"
+            + "var SKIP=/^(กด\\s*)?(skip|skip ads?|skip video|ข้าม|ข้ามโฆษณา|close ad|ปิดโฆษณา)\\s*[›>»▶⏭\\s]*$/i,NEAR=/skip|ข้าม|close|ปิด/i;"
+            // homemade players draw "skip" as a plain div or span, so those count too, but only inside the player
+            // that is showing the ad, and only short text gets as far as the checks that need layout
+            + "function skip(box){var l=box.querySelectorAll('[class*=skip i],[id*=skip i],button,[role=button],a,div,span');"
+            + "for(var i=0;i<l.length;i++){var b=l[i];if(b.childElementCount>2||b.disabled)continue;"
+            + "var c=(typeof b.className==='string'?b.className:'')+' '+b.id,"
+            + "k=/skip/i.test(c)&&/(^|[-_ ])ads?([-_ ]|$)|adskip|skipad/i.test(c),x=b.textContent||'';"
+            + "if(!k&&(x.length>40||!NEAR.test(x)))continue;if(b.offsetParent===null)continue;"
+            + "if(k||SKIP.test((b.innerText||'').trim()))b.click();}}"
+            // the player around an ad video: four levels up, or the element flagged as showing the ad if that is higher
+            + "function player(v,f){var p=v;for(var n=0;n<4&&p.parentElement&&p.parentElement!==D.body;n++)p=p.parentElement;"
+            + "return f&&f.contains(p)?f:p;}"
             // content videos run long; only short clips under an ad-flagged player get skipped
-            + "vs.forEach(function(v){var d=v.duration,ad=bad(v.currentSrc)||(inAd(v)&&!(d>180));"
-            + "if(ad){if(!v.__sbm){v.__sbm=1;v.muted=true;}try{v.playbackRate=16;}catch(x){}"
-            + "if(isFinite(d)&&d>0&&v.currentTime<d-.5)v.currentTime=d-.1;}"
-            + "else if(v.__sbm){v.__sbm=0;v.muted=false;v.playbackRate=1;}});"
-            // homemade players draw "skip" as a plain div or span, so those are read too
-            + "document.querySelectorAll('[class*=skip i],[id*=skip i],button,[role=button],a,div,span').forEach(function(b){"
-            + "if(b.childElementCount>2)return;"
-            + "if(b.offsetParent===null||b.disabled)return;var t=(b.innerText||'').trim(),c=(typeof b.className==='string'?b.className:'')+' '+b.id;"
-            + "if(t.length<25&&(SKIP.test(t)||(/skip/i.test(c)&&/(^|[-_ ])ads?([-_ ]|$)|adskip|skipad/i.test(c))))b.click();});}"
-            + "sweep();setInterval(sweep,700);})";
+            + "function videos(){var vs=D.getElementsByTagName('video');for(var i=0;i<vs.length;i++){"
+            + "var v=vs[i],d=v.duration,f=adBox(v);if(bad(v.currentSrc)||(f&&!(d>180))){"
+            + "if(!v.__sbm){v.__sbm=1;v.muted=true;}try{v.playbackRate=16;}catch(x){}"
+            + "if(isFinite(d)&&d>0&&v.currentTime<d-.5)v.currentTime=d-.1;skip(player(v,f));}"
+            + "else if(v.__sbm){v.__sbm=0;v.muted=false;v.playbackRate=1;}}return vs.length;}"
+            + "function sweep(){var l=D.querySelectorAll('iframe,img,embed,object,a[href]');for(var i=0;i<l.length;i++){"
+            + "var e=l[i],u=e.src||e.data||e.href;if(!u||(e.__sb===u&&e.__sbg===G))continue;e.__sb=u;e.__sbg=G;if(bad(u))hide(e);}}"
+            // every 0.7 s while the page is on screen and has changed since the last sweep or has a video
+            + "function tick(){if(dirty){dirty=0;sweep();}if(!videos()&&!dirty){clearInterval(T);T=0;}}"
+            + "function run(){if(D.hidden){clearInterval(T);T=0;}else if(!T)T=setInterval(tick,700);}"
+            + "function poke(){dirty=1;run();}"
+            + "new MutationObserver(poke).observe(D,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href','data']});"
+            + "D.addEventListener('visibilitychange',run);"
+            + "Object.defineProperty(W,'__sbBad',{value:function(a){var n=0;for(var i=0;i<a.length;i++){var h=''+a[i];"
+            + "if(S[h]!==1){S[h]=1;n++;}}if(n){G++;poke();}}});run();})";
+    // Asked on each finger-down at the top of a page: is the page, or a box scrolling under the finger, scrolled
+    // down? Sites that scroll inside a div keep getScrollY() at 0. It goes in at document start with AD_CLEAN,
+    // so a touch only has to call it.
+    private static final String TOP_CHECK = "(function(){var D=document;Object.defineProperty(window,'__sbTop',{value:function(x,y){"
+            + "for(var e=D.elementFromPoint(x,y);e;e=e.parentElement)if(e.scrollTop>0)return false;"
+            + "var s=D.scrollingElement;return !s||s.scrollTop<=0;}});})();";
     // Common ad slots, hidden on every site (each its own rule so one selector the engine rejects can't void the rest)
     private static final String[] GENERIC_HIDE = {"ins.adsbygoogle", ".adsbygoogle", "[id^=div-gpt-ad]", "[id^=google_ads_iframe]",
             "[data-ad-slot]", "[data-ad-unit]", "[data-google-query-id]", "amp-ad", "amp-embed", "[id^=taboola]", ".OUTBRAIN",
@@ -286,6 +354,15 @@ public class MainActivity extends Activity {
         }
         JSONArray mine = load("blocklist");
         for (int i = 0; i < mine.length(); i++) userBlocked.add(mine.optString(i));
+        docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+        cleanScript = AD_CLEAN + "(" + new JSONArray(adHosts) + ")";
+        startScript = cleanScript + ";" + TOP_CHECK;
+        thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
+        tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
+        if (!tabPrefs.contains("tabs") && prefs.contains("tabs")) { // older versions kept the tab list in the main prefs file
+            tabPrefs.edit().putString("tabs", prefs.getString("tabs", "[]")).putInt("tab", prefs.getInt("tab", 0)).commit();
+            prefs.edit().remove("tabs").remove("tab").apply();
+        }
 
         bar.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_GO || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
@@ -311,6 +388,9 @@ public class MainActivity extends Activity {
         findViewById(R.id.findclose).setOnClickListener(v -> closeFind());
 
         restoreTabs();
+        Set<Long> ids = new HashSet<>();
+        for (Tab t : allTabs()) ids.add(t.id);
+        thumbs.keepOnly(ids, this::refreshCards); // snapshots of tabs closed in another run go
         Bundle page = saved == null ? null : saved.getBundle("page"); // the tab on screen when Android killed the app
         if (page != null && cur.blank) cur.state = page;
         if (saved == null) handleIntent(getIntent()); // recreate() would reopen the same link
@@ -405,6 +485,13 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         inBackground = true;
+        saveTabs();
+        if (history != null) history.flush();
+        thumbs.flush(); // so the cards still have pictures if Android ends the app in the background
+    }
+
+    // Writes the open tabs, unless they are exactly what was written last time.
+    private void saveTabs() {
         JSONArray out = new JSONArray();
         try {
             for (Object e : entries) {
@@ -419,7 +506,12 @@ public class MainActivity extends Activity {
             }
         } catch (JSONException ignored) {
         }
-        prefs.edit().putString("tabs", out.toString()).putInt("tab", allTabs().indexOf(cur)).apply();
+        String tabs = out.toString();
+        int at = allTabs().indexOf(cur);
+        if (tabs.equals(savedTabs) && at == savedTab) return;
+        tabPrefs.edit().putString("tabs", tabs).putInt("tab", at).apply();
+        savedTabs = tabs;
+        savedTab = at;
     }
 
     // Android can kill the app while it sits in the background. Keeping the history of the tab on screen
@@ -479,9 +571,15 @@ public class MainActivity extends Activity {
         return url == null || url.isEmpty() ? HOME : url;
     }
 
-    // a tab as the saved tab list keeps it: [url, title]
+    // a tab as the saved tab list keeps it: [url, title, id]. A data: URL can run to megabytes, so both are capped.
     private JSONArray savedTab(Tab t) {
-        return new JSONArray().put(urlOf(t)).put(pageTitle(t));
+        return new JSONArray().put(cap(urlOf(t), 8192)).put(cap(pageTitle(t), History.MAX_TEXT)).put(Long.toString(t.id, 36));
+    }
+
+    static String cap(String s, int max) {
+        if (s.length() <= max) return s;
+        if (Character.isHighSurrogate(s.charAt(max - 1))) max--;
+        return s.substring(0, max);
     }
 
     private static String groupTitle(Group g) {
@@ -510,7 +608,14 @@ public class MainActivity extends Activity {
     private final Runnable rest = this::restTabs;
 
     private void restoreTabs() {
-        JSONArray open = load("tabs");
+        savedTabs = tabPrefs.getString("tabs", "[]");
+        savedTab = tabPrefs.getInt("tab", 0);
+        JSONArray open;
+        try {
+            open = new JSONArray(savedTabs);
+        } catch (JSONException e) {
+            open = new JSONArray();
+        }
         for (int i = 0; i < open.length(); i++) {
             JSONObject o = open.optJSONObject(i);
             if (o == null) {
@@ -526,14 +631,18 @@ public class MainActivity extends Activity {
         }
         List<Tab> all = allTabs();
         if (all.isEmpty()) newTab(HOME);
-        else select(all.get(Math.max(0, Math.min(prefs.getInt("tab", 0), all.size() - 1))));
+        else select(all.get(Math.max(0, Math.min(savedTab, all.size() - 1))));
     }
 
-    // A saved tab is [url, title]; versions before this one saved only the url. A restored tab has no WebView
-    // until it is first shown, so a cold start with a hundred tabs builds one WebView instead of a hundred.
+    // A saved tab is [url, title, id]; older versions saved [url, title] or only the url. A restored tab has no
+    // WebView until it is first shown, so a cold start with a hundred tabs builds one WebView instead of a hundred.
     private void restoreTab(JSONArray list, int i, Group g) {
         JSONArray s = list.optJSONArray(i);
         Tab t = new Tab(s != null ? s.optString(0) : list.optString(i), s != null ? s.optString(1) : "");
+        try {
+            if (s != null && !s.optString(2).isEmpty()) t.id = Long.parseLong(s.optString(2), 36);
+        } catch (NumberFormatException ignored) {
+        }
         if (g != null) g.tabs.add(t);
         else entries.add(t);
     }
@@ -603,7 +712,7 @@ public class MainActivity extends Activity {
     }
 
     private void select(Tab t) {
-        if (cur != null && cur != t && allTabs().contains(cur)) thumbs.put(cur, snapshot(web));
+        if (cur != null && cur != t && allTabs().contains(cur)) snapshot(cur);
         // A tab a link opened closes on back only while the user moves along links and back. Picking some
         // other tab turns both into ordinary kept tabs, where back leaves the app.
         if (cur != null && cur != t && openedFrom.get(t) != cur && openedFrom.get(cur) != t) {
@@ -632,7 +741,7 @@ public class MainActivity extends Activity {
             g.tabs.remove(t);
             if (g.tabs.isEmpty()) entries.remove(g);
         } else entries.remove(t);
-        thumbs.remove(t);
+        thumbs.remove(t.id);
         lensExact.remove(t);
         openedFrom.remove(t);
         openedFrom.values().removeIf(o -> o == t); // tabs it opened become kept tabs, since back can't return to it
@@ -712,7 +821,7 @@ public class MainActivity extends Activity {
         if (!t.blank) { // a blank tab still has everything it had before it got the WebView
             t.url = urlOf(t);
             t.title = pageTitle(t);
-            t.icon = v.getFavicon();
+            t.icon = smallIcon(v.getFavicon());
             Bundle state = new Bundle();
             t.state = v.saveState(state) != null ? state : null; // the history lives outside the renderer, so it survives
         }
@@ -944,18 +1053,21 @@ public class MainActivity extends Activity {
 
     // Chrome-style grid of tab and group cards
     private void showTabs() {
-        if (cur != null) thumbs.put(cur, snapshot(web));
+        if (cur != null) snapshot(cur); // before the switcher covers the page
         hideKeyboard(bar);
         switcher.setVisibility(View.VISIBLE);
+        ((CardAdapter) tabGrid.getAdapter()).reset(); // it wasn't kept up to date while hidden
         updateTabUi();
         Group g = groupOf(cur);
         tabGrid.scrollToPosition(Math.max(0, entries.indexOf(g != null ? g : cur)));
     }
 
     private void hideSwitcher() {
-        closeGroupSheet();
-        setSelecting(false);
+        dropGroupSheet();
+        selecting = false;
+        selected.clear();
         switcher.setVisibility(View.GONE);
+        updateTabUi();
     }
 
     private void setSelecting(boolean on) {
@@ -974,64 +1086,111 @@ public class MainActivity extends Activity {
     }
 
     private void closeGroupSheet() {
+        dropGroupSheet();
+        updateTabUi();
+    }
+
+    private void dropGroupSheet() {
         if (openGroup != null) openGroup.name = groupName.getText().toString().trim();
         hideKeyboard(groupName);
         openGroup = null;
         groupOverlay.setVisibility(View.GONE);
-        updateTabUi();
     }
 
-    // Brings every tab view (counter, switcher, group sheet, bottom strip) in line with the model.
-    @SuppressWarnings("NotifyDataSetChanged")
+    // Brings every tab view (counter, switcher, group sheet, bottom strip) in line with the model. The grids
+    // only change the cards that differ, and not at all while hidden (showTabs catches up).
     private void updateTabUi() {
         int total = allTabs().size();
         tabCount.setText(String.valueOf(total));
         selected.retainAll(entries);
         switcherTitle.setText(selecting ? "เลือกแล้ว " + selected.size() : "แท็บ " + total);
         groupSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        if (tabGrid.getAdapter() != null) tabGrid.getAdapter().notifyDataSetChanged();
-        if (openGroup != null && !entries.contains(openGroup)) closeGroupSheet();
+        if (openGroup != null && !entries.contains(openGroup)) dropGroupSheet();
         if (openGroup != null) {
             groupName.setHint(openGroup.tabs.size() + " แท็บ");
             groupDot.setBackground(circle(openGroup.color));
-            if (groupGrid.getAdapter() != null) groupGrid.getAdapter().notifyDataSetChanged();
         }
+        refreshCards();
         refreshStrip();
         if (cur != barsTab) showBarsFor(cur);
     }
 
-    private void refreshStripFor(WebView view) {
-        Group g = groupOf(tabOf.get(view));
-        if (g != null && g == groupOf(cur)) refreshStrip();
+    // updates the cards on screen whose tab or group changed, e.g. once a snapshot is ready
+    private void refreshCards() {
+        if (switcher.getVisibility() == View.VISIBLE && tabGrid.getAdapter() != null) ((CardAdapter) tabGrid.getAdapter()).refresh();
+        if (openGroup != null && groupGrid.getAdapter() != null) ((CardAdapter) groupGrid.getAdapter()).refresh();
     }
 
-    // Chrome's bottom bar: one favicon per tab of the current tab's group
+    // the tab whose favicon just arrived or whose page finished: only its button in the strip changes
+    private void refreshStripFor(WebView view) {
+        Tab t = tabOf.get(view);
+        int i = t == null ? -1 : stripTabs.indexOf(t);
+        if (i >= 0 && i < groupStrip.getChildCount()) stripIcon((TextView) groupStrip.getChildAt(i), t);
+    }
+
+    private final List<Tab> stripTabs = new ArrayList<>(); // the tabs the strip has buttons for, in order
+    private Tab stripCur; // the tab the strip last marked as current
+    private int stripColor;
+
+    // Chrome's bottom bar: one favicon per tab of the current tab's group. Its buttons are only made again
+    // when the group's tabs change; otherwise only the mark on the current tab moves.
     private void refreshStrip() {
         Group g = cur == null ? null : groupOf(cur);
         groupBar.setVisibility(g == null ? View.GONE : View.VISIBLE);
-        if (g == null) return;
-        ((TextView) findViewById(R.id.groupbaropen)).setTextColor(g.color);
-        groupStrip.removeAllViews();
-        float d = getResources().getDisplayMetrics().density;
-        for (Tab tab : g.tabs) {
-            TextView t = new TextView(this);
-            t.setGravity(Gravity.CENTER);
-            t.setContentDescription(titleOf(tab));
-            Bitmap icon = live(tab) ? tab.view.getFavicon() : tab.icon;
-            if (icon != null) {
-                BitmapDrawable b = new BitmapDrawable(getResources(), icon);
-                b.setBounds(0, 0, Math.round(20 * d), Math.round(20 * d));
-                t.setCompoundDrawables(b, null, null, null);
-            } else {
-                String host = Uri.parse(urlOf(tab)).getHost();
-                t.setText(host == null || host.isEmpty() ? "?" : host.replaceFirst("^www\\.", "").substring(0, 1).toUpperCase());
-            }
-            int pad = Math.round(10 * d);
-            t.setPadding(pad, 0, pad, 0);
-            if (tab == cur) t.setBackground(new InsetDrawable(box(0, g.color, 2, 18), 0, Math.round(6 * d), 0, Math.round(6 * d)));
-            t.setOnClickListener(v -> select(tab));
-            groupStrip.addView(t, new LinearLayout.LayoutParams(Math.round(44 * d), ViewGroup.LayoutParams.MATCH_PARENT));
+        if (g == null) {
+            if (!stripTabs.isEmpty()) groupStrip.removeAllViews();
+            stripTabs.clear();
+            return;
         }
+        float d = getResources().getDisplayMetrics().density;
+        if (!stripTabs.equals(g.tabs)) {
+            groupStrip.removeAllViews();
+            stripTabs.clear();
+            stripTabs.addAll(g.tabs);
+            for (Tab tab : stripTabs) {
+                TextView t = new TextView(this);
+                t.setGravity(Gravity.CENTER);
+                int pad = Math.round(10 * d);
+                t.setPadding(pad, 0, pad, 0);
+                stripIcon(t, tab);
+                t.setOnClickListener(v -> select(tab));
+                groupStrip.addView(t, new LinearLayout.LayoutParams(Math.round(44 * d), ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            stripCur = null;
+        }
+        if (stripCur == cur && stripColor == g.color) return;
+        stripCur = cur;
+        stripColor = g.color;
+        ((TextView) findViewById(R.id.groupbaropen)).setTextColor(g.color);
+        for (int i = 0; i < stripTabs.size(); i++) {
+            groupStrip.getChildAt(i).setBackground(stripTabs.get(i) != cur ? null
+                    : new InsetDrawable(box(0, g.color, 2, 18), 0, Math.round(6 * d), 0, Math.round(6 * d)));
+        }
+    }
+
+    private void stripIcon(TextView t, Tab tab) {
+        t.setContentDescription(titleOf(tab));
+        Bitmap icon = live(tab) ? tab.view.getFavicon() : tab.icon;
+        if (icon != null && icon == t.getTag()) return;
+        t.setTag(icon);
+        if (icon != null) {
+            float d = getResources().getDisplayMetrics().density;
+            BitmapDrawable b = new BitmapDrawable(getResources(), icon);
+            b.setBounds(0, 0, Math.round(20 * d), Math.round(20 * d));
+            t.setText("");
+            t.setCompoundDrawables(b, null, null, null);
+        } else {
+            String host = Uri.parse(urlOf(tab)).getHost();
+            t.setCompoundDrawables(null, null, null, null);
+            t.setText(host == null || host.isEmpty() ? "?" : host.replaceFirst("^www\\.", "").substring(0, 1).toUpperCase());
+        }
+    }
+
+    // The strip draws favicons 20dp wide, so a sleeping tab keeps one no bigger than that; some sites send 192px icons.
+    private Bitmap smallIcon(Bitmap icon) {
+        int size = Math.round(20 * getResources().getDisplayMetrics().density);
+        if (icon == null || (icon.getWidth() <= size && icon.getHeight() <= size)) return icon;
+        return Bitmap.createScaledBitmap(icon, size, size, true);
     }
 
     // ---- top bar and group bar fold away while reading ----
@@ -1040,6 +1199,7 @@ public class MainActivity extends Activity {
     private View topBar;
     private Tab barsTab; // tab the bars were last set for; a different tab brings them back
     private float barsShown = 1, barsTarget = 1; // 1 = in place, 0 = folded off screen
+    private boolean barsOut; // the bars' margins have given their room to the page (see moveBars)
     private ValueAnimator barsAnim;
     private int scrollRun; // pixels scrolled in one direction so far, down positive, up negative
     private long barsQuietUntil; // uptimeMillis; scroll events before this are ignored
@@ -1086,16 +1246,27 @@ public class MainActivity extends Activity {
         moveBars(0);
     }
 
-    // Animates the bars' margins, so the page takes the freed space a little each frame and nothing jumps at the end.
+    // The bars and the page between them slide with translationY, which needs no layout. The page changes size
+    // once per fold: hiding hands it the bars' room first, with everything still drawn where it was, and
+    // showing takes the room back after the slide. So the WebView resizes (and the page gets a resize event)
+    // once instead of on every frame, and no gap opens under the page on the way.
     private void moveBars(float to) {
         if (barsTarget == to) return;
         barsTarget = to;
-        if (barsAnim != null) barsAnim.cancel();
-        barsAnim = ValueAnimator.ofFloat(barsShown, to);
-        barsAnim.setDuration(Math.round(BARS_MS * Math.abs(to - barsShown)));
-        barsAnim.addUpdateListener(a -> placeBars((float) a.getAnimatedValue()));
-        barsAnim.start();
-        long quiet = barsAnim.getDuration() + 150;
+        ValueAnimator old = barsAnim;
+        if (to == 0 && !barsOut) setBarsOut(true);
+        ValueAnimator a = barsAnim = ValueAnimator.ofFloat(barsShown, to);
+        if (old != null) old.cancel();
+        a.setDuration(Math.round(BARS_MS * Math.abs(to - barsShown)));
+        a.addUpdateListener(x -> placeBars((float) x.getAnimatedValue()));
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator x) {
+                if (a == barsAnim && to == 1 && barsOut) setBarsOut(false);
+            }
+        });
+        a.start();
+        long quiet = a.getDuration() + 150;
         barsQuietUntil = android.os.SystemClock.uptimeMillis() + quiet;
         scrollRun = 0;
         if (to == 0) frame.postDelayed(this::showBarsIfNearTop, quiet + 20);
@@ -1104,10 +1275,28 @@ public class MainActivity extends Activity {
     private void placeBars(float shown) {
         barsShown = shown;
         if (topBar == null) topBar = findViewById(R.id.topbar);
-        setMargins(topBar, -Math.round((1 - shown) * topBar.getHeight()), 0);
-        // the group bar's height is fixed in main.xml and known while it is gone, so a tab that joins a group stays folded
-        int groupH = groupBar.getLayoutParams().height > 0 ? groupBar.getLayoutParams().height : groupBar.getHeight();
-        setMargins(groupBar, 0, -Math.round((1 - shown) * groupH));
+        // offsets from where the layout puts each view
+        float top = barsOut ? shown * topBar.getHeight() : -(1 - shown) * topBar.getHeight();
+        float bottom = barsOut ? -shown * groupBarHeight() : (1 - shown) * groupBarHeight();
+        topBar.setTranslationY(top);
+        findBar.setTranslationY(top);
+        progress.setTranslationY(top);
+        pull.setTranslationY(top);
+        groupBar.setTranslationY(bottom);
+    }
+
+    // Out: the bars' margins hide them and the page fills the screen; in: they take their room back.
+    private void setBarsOut(boolean out) {
+        barsOut = out;
+        if (topBar == null) topBar = findViewById(R.id.topbar);
+        setMargins(topBar, out ? -topBar.getHeight() : 0, 0);
+        setMargins(groupBar, 0, out ? -groupBarHeight() : 0);
+        placeBars(barsShown);
+    }
+
+    // the group bar's height is fixed in main.xml and known while it is gone, so a tab that joins a group stays folded
+    private int groupBarHeight() {
+        return groupBar.getLayoutParams().height > 0 ? groupBar.getLayoutParams().height : groupBar.getHeight();
     }
 
     private static void setMargins(View v, int top, int bottom) {
@@ -1118,32 +1307,56 @@ public class MainActivity extends Activity {
         v.setLayoutParams(p);
     }
 
-    private static Bitmap snapshot(WebView w) {
-        if (w.getWidth() == 0 || w.getHeight() == 0) return null;
-        Bitmap b = Bitmap.createBitmap(w.getWidth() / 3, w.getHeight() / 3, Bitmap.Config.RGB_565);
-        Canvas c = new Canvas(b);
-        c.scale(1 / 3f, 1 / 3f);
-        c.translate(-w.getScrollX(), -w.getScrollY());
-        w.draw(c);
+    private static final int THUMB_W = 270; // snapshot width in pixels; the height follows the card's shape
+
+    // Copies the top of the tab's page, at the shape of a switcher card and small, from the frame already on
+    // screen. PixelCopy reads what the GPU drew, where drawing the WebView again in software blocked the main
+    // thread and left video black. So only a page actually on screen can be copied; a tab that hasn't loaded
+    // keeps whatever snapshot it had.
+    private void snapshot(Tab t) {
+        WebView w = t.view;
+        if (inBackground || w == null || t.blank || t.held || w.getWidth() == 0 || w.getHeight() == 0 || !w.isAttachedToWindow()) return;
+        if (switcher.getVisibility() == View.VISIBLE || customView != null || cropLayer != null) return; // they cover the page
+        int[] at = new int[2];
+        w.getLocationInWindow(at);
+        Rect src = new Rect(at[0], at[1], at[0] + w.getWidth(), at[1] + w.getHeight());
+        View root = getWindow().getDecorView();
+        if (!src.intersect(0, 0, root.getWidth(), root.getHeight())) return;
+        float d = getResources().getDisplayMetrics().density;
+        // the card's picture: half the grid less its padding (6dp), the card's margins (6dp) and padding (3dp), 200dp high
+        float cardW = (getResources().getDisplayMetrics().widthPixels - 12 * d) / 2 - 18 * d;
+        int h = Math.round(THUMB_W * Math.max(0.5f, Math.min(2f, 200 * d / Math.max(1, cardW))));
+        if ((long) src.width() * h > (long) src.height() * THUMB_W) src.right = src.left + src.height() * THUMB_W / h;
+        else src.bottom = src.top + src.width() * h / THUMB_W;
+        Bitmap shot = Bitmap.createBitmap(THUMB_W, h, Bitmap.Config.ARGB_8888);
+        long id = t.id;
+        try {
+            PixelCopy.request(getWindow(), src, shot, r -> {
+                if (r != PixelCopy.SUCCESS || !allTabs().contains(t)) return;
+                thumbs.put(id, shot);
+                refreshCards();
+            }, ui);
+        } catch (IllegalArgumentException e) {
+            // the window has no surface to copy from right now (Android 10 to 13 throw instead of reporting it)
+        }
+    }
+
+    // For onTrimMemory: snapshots still only in memory go to disk, and memory keeps none of them.
+    void trimThumbnails() {
+        thumbs.trim();
+    }
+
+    // null while the tab has no snapshot in memory; one on disk is read in the background and its card updates then
+    private Bitmap thumbOf(Tab t) {
+        Bitmap b = thumbs.get(t.id);
+        if (b == null) thumbs.load(t.id, this::refreshCards);
         return b;
     }
 
-    // a tab that went to sleep before anyone looked at it, like one restored at startup, has no snapshot, so its card shows the site name
-    private Bitmap thumbOf(Tab t) {
-        Bitmap b = thumbs.get(t);
-        if (b != null || live(t)) return b;
-        String host = Uri.parse(urlOf(t)).getHost();
-        String name = host == null ? urlOf(t) : host.replaceFirst("^www\\.", "");
-        b = Bitmap.createBitmap(300, 400, Bitmap.Config.RGB_565);
-        Canvas c = new Canvas(b);
-        c.drawColor(dark ? 0xFF3C4043 : 0xFFF1F3F4);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(dark ? 0xFFE8EAED : 0xFF5F6368);
-        p.setTextAlign(Paint.Align.CENTER);
-        p.setTextSize(28);
-        p.setTextSize(Math.min(28, 28 * 270 / Math.max(1, p.measureText(name)))); // long names shrink to fit
-        c.drawText(name, 150, 200 - (p.ascent() + p.descent()) / 2, p);
-        return b;
+    // what a card without a snapshot shows, like a tab restored at startup that nobody has looked at yet
+    private String siteName(Tab t) {
+        String url = urlOf(t), host = Uri.parse(url).getHost();
+        return host == null ? cap(url, 60) : host.replaceFirst("^www\\.", "");
     }
 
     private GradientDrawable box(int fill, int stroke, float strokeDp, float radiusDp) {
@@ -1162,84 +1375,208 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    private void bindCard(View v, Object entry, boolean inSheet) {
-        boolean isGroup = entry instanceof Group;
-        List<Tab> ts = tabsOf(entry);
-        boolean current = ts.contains(cur);
-        boolean picked = selected.contains(entry);
-        TextView title = v.findViewById(R.id.cardtitle);
-        View dot = v.findViewById(R.id.carddot);
-        ImageView thumb = v.findViewById(R.id.cardthumb);
-        TextView close = v.findViewById(R.id.cardclose);
-        dot.setVisibility(isGroup ? View.VISIBLE : View.GONE);
-        thumb.setVisibility(isGroup ? View.GONE : View.VISIBLE);
-        v.findViewById(R.id.cardmosaic).setVisibility(isGroup ? View.VISIBLE : View.GONE);
-        if (isGroup) {
-            Group g = (Group) entry;
-            title.setText(groupTitle(g));
-            dot.setBackground(circle(g.color));
-            int[] ids = {R.id.m0, R.id.m1, R.id.m2, R.id.m3};
-            int tile = dark ? 0xFF3C4043 : 0xFFF1F3F4;
-            for (int i = 0; i < 4; i++) {
-                ImageView m = v.findViewById(ids[i]);
-                boolean has = i < ts.size() && !(i == 3 && ts.size() > 4);
-                m.setImageBitmap(has ? thumbOf(ts.get(i)) : null);
-                m.setBackground(i < ts.size() ? box(tile, 0, 0, 8) : null);
-            }
-            // like Chrome: past four tabs the last tile shows how many more there are
-            TextView more = v.findViewById(R.id.cardmore);
-            more.setVisibility(ts.size() > 4 ? View.VISIBLE : View.GONE);
-            more.setText("+" + (ts.size() - 3));
-        } else {
-            Tab t = (Tab) entry;
-            title.setText(titleOf(t));
-            thumb.setImageBitmap(thumbOf(t));
-            thumb.setContentDescription(titleOf(t));
+    private void cardClicked(Object entry, boolean inSheet) {
+        if (selecting && !inSheet) {
+            if (!selected.remove(entry)) selected.add(entry);
+            updateTabUi();
+        } else if (entry instanceof Group) openGroupSheet((Group) entry);
+        else {
+            select((Tab) entry);
+            hideSwitcher();
         }
-        boolean picking = selecting && !inSheet;
-        close.setText(picking ? (picked ? "☑" : "☐") : "✕");
-        boolean ring = picking ? picked : current;
-        v.setBackground(box(dark ? 0xFF303134 : 0xFFFFFFFF, ring ? BLUE : (dark ? 0xFF5F6368 : 0xFFDADCE0), ring ? 3 : 1, 12));
-        v.setForeground(null);
-        v.setOnClickListener(x -> {
-            if (picking) {
-                if (!selected.remove(entry)) selected.add(entry);
-                updateTabUi();
-            } else if (isGroup) openGroupSheet((Group) entry);
-            else {
-                select((Tab) entry);
-                hideSwitcher();
-            }
-        });
-        close.setOnClickListener(x -> {
-            if (picking) v.performClick();
-            else closeEntry(entry);
-        });
     }
 
-    private class CardAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
-        final List<?> items;
+    // What a card shows, as text: when it changes, the card is bound again.
+    private String cardKey(Object entry, boolean inSheet) {
+        StringBuilder k = new StringBuilder();
+        boolean picking = selecting && !inSheet;
+        List<Tab> ts = tabsOf(entry);
+        k.append(picking).append(picking && selected.contains(entry)).append(ts.contains(cur));
+        if (entry instanceof Group) k.append(((Group) entry).color).append('|').append(groupTitle((Group) entry)).append('|').append(ts.size());
+        else k.append('|').append(titleOf((Tab) entry));
+        for (int i = 0; i < Math.min(4, ts.size()); i++) k.append('|').append(thumbs.version(ts.get(i).id)).append(siteName(ts.get(i)));
+        return k.toString();
+    }
+
+    // One card. Its views and drawables are found and made once, when RecyclerView creates the holder.
+    private class CardHolder extends RecyclerView.ViewHolder {
+        final TextView title, close, more;
+        final View dot, mosaic;
+        final ImageView thumb;
+        final ImageView[] tiles = new ImageView[4];
+        final ThumbCache.SiteTile thumbName;
+        final ThumbCache.SiteTile[] tileNames = new ThumbCache.SiteTile[4];
+        final GradientDrawable[] tileBacks = new GradientDrawable[4];
+        final GradientDrawable dotBack = circle(0), plain, ring;
+
+        CardHolder(View v, boolean inSheet) {
+            super(v);
+            title = v.findViewById(R.id.cardtitle);
+            close = v.findViewById(R.id.cardclose);
+            more = v.findViewById(R.id.cardmore);
+            dot = v.findViewById(R.id.carddot);
+            mosaic = v.findViewById(R.id.cardmosaic);
+            thumb = v.findViewById(R.id.cardthumb);
+            int tile = dark ? 0xFF3C4043 : 0xFFF1F3F4, ink = dark ? 0xFFE8EAED : 0xFF5F6368;
+            thumbName = new ThumbCache.SiteTile(tile, ink);
+            int[] ids = {R.id.m0, R.id.m1, R.id.m2, R.id.m3};
+            for (int i = 0; i < 4; i++) {
+                tiles[i] = v.findViewById(ids[i]);
+                tileNames[i] = new ThumbCache.SiteTile(tile, ink);
+                tileBacks[i] = box(tile, 0, 0, 8);
+            }
+            dot.setBackground(dotBack);
+            plain = box(dark ? 0xFF303134 : 0xFFFFFFFF, dark ? 0xFF5F6368 : 0xFFDADCE0, 1, 12);
+            ring = box(dark ? 0xFF303134 : 0xFFFFFFFF, BLUE, 3, 12);
+            v.setOnClickListener(x -> {
+                Object e = entry();
+                if (e != null) cardClicked(e, inSheet);
+            });
+            close.setOnClickListener(x -> {
+                Object e = entry();
+                if (e == null) return;
+                if (selecting && !inSheet) cardClicked(e, inSheet);
+                else closeEntry(e);
+            });
+        }
+
+        Object entry() {
+            int pos = getBindingAdapterPosition();
+            RecyclerView.Adapter<?> a = getBindingAdapter(); // null while the card animates out
+            if (pos < 0 || !(a instanceof CardAdapter)) return null;
+            List<Object> shown = ((CardAdapter) a).shown;
+            return pos < shown.size() ? shown.get(pos) : null;
+        }
+
+        void bind(Object entry, boolean inSheet) {
+            boolean isGroup = entry instanceof Group;
+            List<Tab> ts = tabsOf(entry);
+            boolean picking = selecting && !inSheet;
+            boolean picked = selected.contains(entry);
+            dot.setVisibility(isGroup ? View.VISIBLE : View.GONE);
+            thumb.setVisibility(isGroup ? View.GONE : View.VISIBLE);
+            mosaic.setVisibility(isGroup ? View.VISIBLE : View.GONE);
+            if (isGroup) {
+                Group g = (Group) entry;
+                title.setText(groupTitle(g));
+                dotBack.setColor(g.color);
+                for (int i = 0; i < 4; i++) {
+                    boolean has = i < ts.size() && !(i == 3 && ts.size() > 4);
+                    if (has) showThumb(tiles[i], tileNames[i], ts.get(i));
+                    else tiles[i].setImageDrawable(null);
+                    tiles[i].setBackground(i < ts.size() ? tileBacks[i] : null);
+                }
+                // like Chrome: past four tabs the last tile shows how many more there are
+                more.setVisibility(ts.size() > 4 ? View.VISIBLE : View.GONE);
+                more.setText("+" + (ts.size() - 3));
+            } else {
+                Tab t = (Tab) entry;
+                title.setText(titleOf(t));
+                showThumb(thumb, thumbName, t);
+                thumb.setContentDescription(titleOf(t));
+            }
+            close.setText(picking ? (picked ? "☑" : "☐") : "✕");
+            itemView.setBackground((picking ? picked : ts.contains(cur)) ? ring : plain);
+            itemView.setForeground(null);
+        }
+
+        private void showThumb(ImageView v, ThumbCache.SiteTile name, Tab t) {
+            Bitmap b = thumbOf(t);
+            if (b != null) v.setImageBitmap(b);
+            else {
+                name.setName(siteName(t));
+                v.setImageDrawable(name);
+            }
+        }
+    }
+
+    // Shows a copy of its list (entries or a group's tabs) and catches up with refresh(), which tells
+    // RecyclerView only which cards were added, removed, moved or changed.
+    private class CardAdapter extends RecyclerView.Adapter<CardHolder> {
+        final List<?> items; // the model's list
+        final List<Object> shown = new ArrayList<>(); // what the grid shows
+        final List<String> keys = new ArrayList<>(); // cardKey of each shown card
         final boolean inSheet;
 
         CardAdapter(List<?> items, boolean inSheet) {
             this.items = items;
             this.inSheet = inSheet;
+            setHasStableIds(true);
+            take();
+        }
+
+        private void take() {
+            shown.clear();
+            keys.clear();
+            shown.addAll(items);
+            for (Object e : shown) keys.add(cardKey(e, inSheet));
+        }
+
+        @SuppressWarnings("NotifyDataSetChanged")
+        void reset() {
+            take();
+            notifyDataSetChanged();
+        }
+
+        void refresh() {
+            List<Object> was = new ArrayList<>(shown);
+            List<String> wasKeys = new ArrayList<>(keys);
+            take();
+            DiffUtil.calculateDiff(new DiffUtil.Callback() {
+                @Override
+                public int getOldListSize() {
+                    return was.size();
+                }
+
+                @Override
+                public int getNewListSize() {
+                    return shown.size();
+                }
+
+                @Override
+                public boolean areItemsTheSame(int o, int n) {
+                    return was.get(o) == shown.get(n);
+                }
+
+                @Override
+                public boolean areContentsTheSame(int o, int n) {
+                    return wasKeys.get(o).equals(keys.get(n));
+                }
+            }).dispatchUpdatesTo(this);
+        }
+
+        // a drag already moved the card in the model's list
+        void moved(int from, int to) {
+            if (from < to) for (int i = from; i < to; i++) {
+                Collections.swap(shown, i, i + 1);
+                Collections.swap(keys, i, i + 1);
+            }
+            else for (int i = from; i > to; i--) {
+                Collections.swap(shown, i, i - 1);
+                Collections.swap(keys, i, i - 1);
+            }
+            notifyItemMoved(from, to);
+        }
+
+        @Override
+        public long getItemId(int pos) {
+            Object e = shown.get(pos);
+            return e instanceof Group ? ((Group) e).id : ((Tab) e).id;
         }
 
         @Override
         public int getItemCount() {
-            return items.size();
+            return shown.size();
         }
 
         @Override
-        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
-            return new RecyclerView.ViewHolder(getLayoutInflater().inflate(R.layout.tab_card, parent, false)) {
-            };
+        public CardHolder onCreateViewHolder(ViewGroup parent, int type) {
+            return new CardHolder(getLayoutInflater().inflate(R.layout.tab_card, parent, false), inSheet);
         }
 
         @Override
-        public void onBindViewHolder(RecyclerView.ViewHolder h, int pos) {
-            bindCard(h.itemView, items.get(pos), inSheet);
+        public void onBindViewHolder(CardHolder h, int pos) {
+            h.bind(shown.get(pos), inSheet);
         }
     }
 
@@ -1307,18 +1644,20 @@ public class MainActivity extends Activity {
         public boolean onMove(RecyclerView rv, RecyclerView.ViewHolder vh, RecyclerView.ViewHolder target) {
             int from = vh.getBindingAdapterPosition(), to = target.getBindingAdapterPosition();
             if (from < 0 || to < 0) return false;
-            List<?> items = ((CardAdapter) rv.getAdapter()).items;
+            CardAdapter a = (CardAdapter) rv.getAdapter();
+            if (from >= a.shown.size() || to >= a.shown.size()) return false;
+            List<?> items = a.items;
             if (from < to) for (int i = from; i < to; i++) Collections.swap(items, i, i + 1);
             else for (int i = from; i > to; i--) Collections.swap(items, i, i - 1);
-            rv.getAdapter().notifyItemMoved(from, to);
+            a.moved(from, to);
             return true;
         }
 
         @Override
         public void onSwiped(RecyclerView.ViewHolder vh, int dir) {
             int pos = vh.getBindingAdapterPosition();
-            List<?> items = ((CardAdapter) (inSheet ? groupGrid : tabGrid).getAdapter()).items;
-            if (pos >= 0 && pos < items.size()) closeEntry(items.get(pos));
+            List<Object> shown = ((CardAdapter) (inSheet ? groupGrid : tabGrid).getAdapter()).shown;
+            if (pos >= 0 && pos < shown.size()) closeEntry(shown.get(pos));
         }
 
         @Override
@@ -1371,15 +1710,16 @@ public class MainActivity extends Activity {
             vh.itemView.setAlpha(1f);
             edgeOf = null;
             removeZone.setVisibility(View.GONE);
-            if (from < 0) return;
+            List<Object> shown = ((CardAdapter) rv.getAdapter()).shown;
+            if (from < 0 || from >= shown.size()) return;
             if (inSheet) {
-                if (overZone && openGroup != null && from < openGroup.tabs.size()) removeFromGroup(openGroup, openGroup.tabs.get(from));
+                if (overZone && openGroup != null && openGroup.tabs.contains(shown.get(from))) removeFromGroup(openGroup, (Tab) shown.get(from));
                 overZone = false;
                 return;
             }
             int to = hover == null ? -1 : rv.getChildAdapterPosition(hover);
-            if (to >= 0 && to != from && to < entries.size() && from < entries.size()) {
-                mergeEntries(entries.get(from), entries.get(to));
+            if (to >= 0 && to != from && to < shown.size()) {
+                mergeEntries(shown.get(from), shown.get(to));
                 toast("รวมเป็นกลุ่มแล้ว แตะการ์ดกลุ่มเพื่อตั้งชื่อ");
             }
         }
@@ -1390,9 +1730,7 @@ public class MainActivity extends Activity {
     private WebView createWebView() {
         WebView w = new WebView(this);
         // video players usually sit in another site's iframe, which evaluateJavascript never reaches
-        // shortcut: hosts blocked later only reach iframes in tabs opened after that, fine until it matters
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-            WebViewCompat.addDocumentStartJavaScript(w, adClean(), Collections.singleton("*"));
+        if (docStart) WebViewCompat.addDocumentStartJavaScript(w, startScript, Collections.singleton("*"));
         WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -1470,12 +1808,13 @@ public class MainActivity extends Activity {
                 String host = req.getUrl().getHost();
                 if (host != null) requested.computeIfAbsent(view, k -> new ConcurrentHashMap<>()).merge(host.toLowerCase(), 1, Integer::sum);
                 if (!isAd(host, adHosts) && !isUserBlocked(host)) return null;
+                if (!isAd(host, adHosts) && firstAsk(view, host)) tellBlockedSoon(view); // see tellBlocked
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
-                applyHidden(view, url);
+                applyHidden(view, url); // a new document: it needs the rules even when they are the same as before
             }
 
             @Override
@@ -1566,10 +1905,11 @@ public class MainActivity extends Activity {
                 touchY = e.getY() / w.getScale();
                 pullOk = false;
                 int seq = ++touchSeq;
-                // sites that scroll inside a div keep getScrollY() at 0, so ask the page; until it answers, no pull
-                if (w.getScrollY() == 0) w.evaluateJavascript("(function(x,y){for(var e=document.elementFromPoint(x,y);e;e=e.parentElement)"
-                        + "if(e.scrollTop>0)return false;var s=document.scrollingElement;return !s||s.scrollTop<=0;})(" + touchX + "," + touchY + ")",
-                        r -> { if (seq == touchSeq) pullOk = "true".equals(r); });
+                // sites that scroll inside a div keep getScrollY() at 0, so ask the page (TOP_CHECK); until it answers, no pull
+                String ask = docStart ? "window.__sbTop?__sbTop(" + touchX + "," + touchY + "):!(document.scrollingElement||{}).scrollTop"
+                        : "(function(x,y){for(var e=document.elementFromPoint(x,y);e;e=e.parentElement)"
+                        + "if(e.scrollTop>0)return false;var s=document.scrollingElement;return !s||s.scrollTop<=0;})(" + touchX + "," + touchY + ")";
+                if (w.getScrollY() == 0) w.evaluateJavascript(ask, r -> { if (seq == touchSeq) pullOk = "true".equals(r); });
             }
             return false;
         });
@@ -1767,7 +2107,7 @@ public class MainActivity extends Activity {
 
     // What a tab does once its page has finished loading.
     private void pageDone(WebView view, String url) {
-        applyHidden(view, url);
+        applyHidden(view, url, false);
         if (view == web && !bar.hasFocus()) bar.setText(url);
         Tab tab = tabOf.get(view);
         if (tab != null) tab.loadingUntil = 0;
@@ -1857,7 +2197,8 @@ public class MainActivity extends Activity {
                 names.add("บล็อกเว็บนี้ (" + baseDomain(host) + ")");
                 acts.add(() -> {
                     blockSite(host);
-                    applyHidden(web, web.getUrl()); // hide this site's boxes already on the page
+                    // hide this site's boxes already on the page; the page holds the link, so it learns nothing new
+                    tellBlocked(web, baseDomain(host));
                 });
             }
         }
@@ -2068,17 +2409,21 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // The picture is shrunk and encoded on a worker thread; the choice opens once that is done.
     private void searchImage(Bitmap b) {
-        String b64 = jpegBase64(b);
         new AlertDialog.Builder(this)
                 .setTitle("ค้นหาด้วย")
                 .setItems(new String[]{
                         "Google Lens: ภาพที่ตรงกันเป๊ะ (หาที่มา)",
                         "Google Lens: ภาพที่คล้ายกัน",
-                        "Bing: หน้าเว็บที่มีภาพนี้"}, (d, i) -> {
-                    if (i == 2) bingUpload(b64);
-                    else lensUpload(b64, i == 0);
-                })
+                        "Bing: หน้าเว็บที่มีภาพนี้"}, (d, i) -> new Thread(() -> {
+                    String b64 = jpegBase64(b);
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        if (i == 2) bingUpload(b64);
+                        else lensUpload(b64, i == 0);
+                    });
+                }).start())
                 .setNegativeButton("ยกเลิก", null)
                 .show();
     }
@@ -2087,7 +2432,7 @@ public class MainActivity extends Activity {
         float scale = Math.min(1f, 1600f / Math.max(b.getWidth(), b.getHeight()));
         if (scale < 1f) b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * scale), Math.round(b.getHeight() * scale), true);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.JPEG, 90, out);
+        b.compress(Bitmap.CompressFormat.JPEG, 80, out);
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
     }
 
@@ -2122,10 +2467,14 @@ public class MainActivity extends Activity {
         newTab("about:blank", groupOf(cur), true).view.postUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload", ("imageBin=" + Uri.encode(b64)).getBytes());
     }
 
+    // at most 20 MB, so a huge file or an endless download can't run the app out of memory
     private static byte[] readAll(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
-        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        for (int n; (n = in.read(buf)) > 0; ) {
+            if (out.size() + n > 20 << 20) throw new IOException("image too big");
+            out.write(buf, 0, n);
+        }
         return out.toByteArray();
     }
 
@@ -2506,7 +2855,10 @@ public class MainActivity extends Activity {
                 toast("แตะโฆษณาบนหน้าเว็บก่อน");
                 return;
             }
-            addHidden(target.getUrl(), sel);
+            if (!addHidden(target.getUrl(), sel)) {
+                toast("ซ่อนส่วนนี้ไม่ได้ ลองแตะเลือกใหม่");
+                return;
+            }
             stopPicker();
             applyHidden(target, target.getUrl());
             toast("ซ่อนแล้ว เข้าเว็บนี้ครั้งหน้าก็จะไม่เห็นอีก");
@@ -2545,12 +2897,17 @@ public class MainActivity extends Activity {
         return host == null ? "" : baseDomain(host);
     }
 
+    private JSONObject hiddenCache; // the "hidden" pref, parsed once
+
     private JSONObject hiddenRules() {
-        try {
-            return new JSONObject(prefs.getString("hidden", "{}"));
-        } catch (JSONException e) {
-            return new JSONObject();
+        if (hiddenCache == null) {
+            try {
+                hiddenCache = new JSONObject(prefs.getString("hidden", "{}"));
+            } catch (JSONException e) {
+                hiddenCache = new JSONObject();
+            }
         }
+        return hiddenCache;
     }
 
     private JSONArray hiddenFor(String url) {
@@ -2568,29 +2925,80 @@ public class MainActivity extends Activity {
         prefs.edit().putString("hidden", all.toString()).apply();
     }
 
-    private void addHidden(String url, String selector) {
+    // The page answers the picker itself and can answer anything, so a rule that could close the selector
+    // and start CSS of its own ({ } ; @) is refused. false when refused.
+    private boolean addHidden(String url, String selector) {
+        if (!safeSelector(selector)) return false;
         JSONArray a = hiddenFor(url);
-        for (int i = 0; i < a.length(); i++) if (selector.equals(a.optString(i))) return;
+        for (int i = 0; i < a.length(); i++) if (selector.equals(a.optString(i))) return true;
         setHiddenFor(url, a.put(selector));
+        return true;
     }
 
-    private String adClean() {
-        JSONArray hosts = new JSONArray(adHosts);
-        for (String h : userBlocked) hosts.put(h);
-        return AD_CLEAN + "(" + hosts + ")";
+    private static boolean safeSelector(String s) {
+        for (int i = 0; i < s.length(); i++) if ("{};@".indexOf(s.charAt(i)) >= 0) return false;
+        return true;
     }
 
-    // one <style> per page, rewritten each time so removed rules disappear too
-    private void applyHidden(WebView view, String url) {
-        if (url == null || !isWeb(Uri.parse(url))) return;
-        JSONArray a = hiddenFor(url);
+    private static final String GENERIC_CSS;
+
+    static {
         StringBuilder css = new StringBuilder();
         for (String sel : GENERIC_HIDE) css.append(sel).append("{display:none!important}");
-        for (int i = 0; i < a.length(); i++) css.append(a.optString(i)).append("{display:none!important}");
-        view.evaluateJavascript(adClean(), null);
-        view.evaluateJavascript("(function(){var s=document.getElementById('__sbHide');if(!s){s=document.createElement('style');"
-                + "s.id='__sbHide';(document.head||document.documentElement).appendChild(s);}s.textContent="
-                + JSONObject.quote(css.toString()) + ";})()", null);
+        GENERIC_CSS = css.toString();
+    }
+
+    // the hidden rules each WebView's page got last, with its URL, so pageDone can skip sending them again
+    private final Map<WebView, String> appliedCss = new WeakHashMap<>();
+
+    private void applyHidden(WebView view, String url) {
+        applyHidden(view, url, true);
+    }
+
+    // One <style> per page, rewritten when its rules change, so removed rules disappear too. always is false for
+    // the second call on the same document (pageDone after onPageCommitVisible), which is skipped when nothing changed.
+    private void applyHidden(WebView view, String url, boolean always) {
+        if (url == null || !isWeb(Uri.parse(url))) return;
+        JSONArray a = hiddenFor(url);
+        StringBuilder css = new StringBuilder(GENERIC_CSS);
+        for (int i = 0; i < a.length(); i++) if (safeSelector(a.optString(i))) css.append(a.optString(i)).append("{display:none!important}");
+        String done = url + "\n" + css;
+        if (!always && done.equals(appliedCss.get(view))) return;
+        appliedCss.put(view, done);
+        if (!docStart) view.evaluateJavascript(cleanScript, null); // where it can't go in at document start
+        tellBlocked(view);
+        view.evaluateJavascript("(function(c){var s=document.getElementById('__sbHide');if(!s){s=document.createElement('style');"
+                + "s.id='__sbHide';(document.head||document.documentElement).appendChild(s);}if(s.textContent!==c)s.textContent=c;})("
+                + JSONObject.quote(css.toString()) + ")", null);
+    }
+
+    // The user's block list is private, so it never goes into pages whole. A page only hears which of its own
+    // requests hit the list (it can tell that already from the empty answers it got) plus any hosts in more,
+    // and its cleaner hides their boxes (see AD_CLEAN).
+    private void tellBlocked(WebView view, String... more) {
+        JSONArray hosts = new JSONArray();
+        Map<String, Integer> seen = requested.get(view);
+        if (seen != null) for (String h : seen.keySet()) if (isUserBlocked(h) && !isAd(h, adHosts)) hosts.put(h);
+        for (String h : more) hosts.put(h);
+        if (hosts.length() > 0) view.evaluateJavascript("window.__sbBad&&__sbBad(" + hosts + ")", null);
+    }
+
+    // network thread: the page asks for this host for the first time since it started
+    private boolean firstAsk(WebView view, String host) {
+        Map<String, Integer> seen = requested.get(view);
+        Integer n = seen == null ? null : seen.get(host.toLowerCase());
+        return n != null && n == 1;
+    }
+
+    private final Set<WebView> tellSoon = ConcurrentHashMap.newKeySet();
+
+    // network thread: a request the user's list blocked after the page loaded, like a lazy ad, reaches the page within half a second
+    private void tellBlockedSoon(WebView view) {
+        if (!tellSoon.add(view)) return;
+        ui.postDelayed(() -> {
+            tellSoon.remove(view);
+            if (tabOf.containsKey(view)) tellBlocked(view);
+        }, 500);
     }
 
     private void showHidden() {
@@ -2631,81 +3039,129 @@ public class MainActivity extends Activity {
         showList("บุ๊กมาร์ก", load("bookmarks"), false, null, null);
     }
 
-    // Newest first, split into day sections, one card per visit. Tap opens, long-press removes.
+    private History history() {
+        if (history == null) history = new History(new File(getFilesDir(), "history.json"), IO, ui, prefs, "history");
+        return history;
+    }
+
+    // Newest first, split into day sections, one card per visit. Tap opens, long-press removes. A RecyclerView
+    // makes cards only for the rows on screen, not all 300 visits at once.
     private void showHistory() {
-        JSONArray h = load("history");
+        History h = history();
         float d = getResources().getDisplayMetrics().density;
         int pad = Math.round(12 * d);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(pad, 0, pad, pad);
-        AlertDialog[] dlg = new AlertDialog[1];
         java.text.DateFormat dayFmt = new java.text.SimpleDateFormat("EEEE d MMM yyyy", new Locale("th", "TH"));
         java.text.DateFormat timeFmt = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault());
-        String lastDay = null;
-        for (int i = h.length() - 1; i >= 0; i--) {
-            JSONArray e = h.optJSONArray(i);
-            String url = e.optString(1);
-            long t = e.optLong(2, 0);
-            String day = t == 0 ? "ก่อนหน้านี้" : dayLabel(t, dayFmt);
-            if (!day.equals(lastDay)) {
-                TextView head = new TextView(this);
-                head.setText(day);
-                head.setTypeface(null, android.graphics.Typeface.BOLD);
-                head.setPadding(Math.round(4 * d), pad, 0, Math.round(6 * d));
-                list.addView(head);
-                lastDay = day;
+        List<Object> rows = new ArrayList<>(); // a String is a day heading, a Visit a card
+        Runnable fill = () -> {
+            rows.clear();
+            String lastDay = null;
+            List<History.Visit> all = h.all();
+            for (int i = all.size() - 1; i >= 0; i--) {
+                History.Visit v = all.get(i);
+                String day = v.time == 0 ? "ก่อนหน้านี้" : dayLabel(v.time, dayFmt);
+                if (!day.equals(lastDay)) rows.add(lastDay = day);
+                rows.add(v);
             }
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(pad, Math.round(10 * d), pad, Math.round(10 * d));
-            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-            bg.setColor(0x22888888);
-            bg.setCornerRadius(12 * d);
-            card.setBackground(bg);
-            TextView name = new TextView(this);
-            name.setText(e.optString(0).isEmpty() ? url : e.optString(0));
-            name.setSingleLine(true);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            name.setTextSize(15);
-            TextView sub = new TextView(this);
-            String host = Uri.parse(url).getHost();
-            sub.setText((t == 0 ? "" : timeFmt.format(new java.util.Date(t)) + "  ·  ") + (host == null ? url : host));
-            sub.setSingleLine(true);
-            sub.setTextSize(12);
-            sub.setAlpha(0.6f);
-            card.addView(name);
-            card.addView(sub);
-            int at = i;
-            card.setOnClickListener(v -> {
-                dlg[0].dismiss();
-                web.loadUrl(url);
-            });
-            card.setOnLongClickListener(v -> {
-                JSONArray now = load("history");
-                now.remove(at);
-                save("history", now);
-                dlg[0].dismiss();
-                showHistory();
-                toast("ลบออกจากประวัติแล้ว");
-                return true;
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = Math.round(6 * d);
-            list.addView(card, lp);
-        }
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(list);
+        };
+        fill.run();
+        AlertDialog[] dlg = new AlertDialog[1];
+        RecyclerView list = new RecyclerView(this);
+        list.setLayoutManager(new LinearLayoutManager(this));
+        list.setPadding(pad, 0, pad, pad);
+        list.setClipToPadding(false);
+        list.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            @Override
+            public int getItemCount() {
+                return rows.size();
+            }
+
+            @Override
+            public int getItemViewType(int i) {
+                return rows.get(i) instanceof String ? 0 : 1;
+            }
+
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
+                RecyclerView.ViewHolder[] holder = new RecyclerView.ViewHolder[1];
+                if (type == 0) {
+                    TextView head = new TextView(MainActivity.this);
+                    head.setTypeface(null, android.graphics.Typeface.BOLD);
+                    head.setPadding(Math.round(4 * d), pad, 0, Math.round(6 * d));
+                    head.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    return new RecyclerView.ViewHolder(head) {
+                    };
+                }
+                LinearLayout card = new LinearLayout(MainActivity.this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(pad, Math.round(10 * d), pad, Math.round(10 * d));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(0x22888888);
+                bg.setCornerRadius(12 * d);
+                card.setBackground(bg);
+                TextView name = new TextView(MainActivity.this);
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                name.setTextSize(15);
+                TextView sub = new TextView(MainActivity.this);
+                sub.setSingleLine(true);
+                sub.setTextSize(12);
+                sub.setAlpha(0.6f);
+                card.addView(name);
+                card.addView(sub);
+                RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.bottomMargin = Math.round(6 * d);
+                card.setLayoutParams(lp);
+                card.setOnClickListener(x -> {
+                    History.Visit v = visitAt(holder[0]);
+                    if (v == null) return;
+                    dlg[0].dismiss();
+                    web.loadUrl(v.url);
+                });
+                card.setOnLongClickListener(x -> {
+                    History.Visit v = visitAt(holder[0]);
+                    if (v == null) return true;
+                    h.remove(v);
+                    fill.run();
+                    notifyDataSetChanged(); // a day heading may go with the card
+                    if (rows.isEmpty()) dlg[0].dismiss();
+                    toast("ลบออกจากประวัติแล้ว");
+                    return true;
+                });
+                return holder[0] = new RecyclerView.ViewHolder(card) {
+                };
+            }
+
+            private History.Visit visitAt(RecyclerView.ViewHolder vh) {
+                int pos = vh.getBindingAdapterPosition();
+                return pos >= 0 && pos < rows.size() && rows.get(pos) instanceof History.Visit ? (History.Visit) rows.get(pos) : null;
+            }
+
+            @Override
+            public void onBindViewHolder(RecyclerView.ViewHolder vh, int i) {
+                Object row = rows.get(i);
+                if (row instanceof String) {
+                    ((TextView) vh.itemView).setText((String) row);
+                    return;
+                }
+                History.Visit v = (History.Visit) row;
+                LinearLayout card = (LinearLayout) vh.itemView;
+                ((TextView) card.getChildAt(0)).setText(v.title.isEmpty() ? v.url : v.title);
+                String host = Uri.parse(v.url).getHost();
+                ((TextView) card.getChildAt(1)).setText((v.time == 0 ? "" : timeFmt.format(new java.util.Date(v.time)) + "  ·  ") + (host == null ? v.url : host));
+            }
+        });
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("ประวัติ").setNegativeButton("ปิด", null)
                 .setNeutralButton("ล้างข้อมูลทั้งหมด", (x, y) -> {
+                    h.clear();
                     prefs.edit().remove("history").apply();
                     CookieManager.getInstance().removeAllCookies(null);
                     WebStorage.getInstance().deleteAllData();
                     web.clearCache(true);
                     toast("ล้างประวัติ คุกกี้ และแคชแล้ว");
                 });
-        if (h.length() == 0) b.setMessage("ยังไม่มีรายการ");
-        else b.setView(scroll);
+        if (rows.isEmpty()) b.setMessage("ยังไม่มีรายการ");
+        else b.setView(list);
         dlg[0] = b.show();
     }
 
@@ -2739,11 +3195,7 @@ public class MainActivity extends Activity {
 
     private void addHistory(String title, String url) {
         if (url == null || !isWeb(Uri.parse(url))) return;
-        JSONArray h = load("history");
-        if (h.length() > 0 && url.equals(h.optJSONArray(h.length() - 1).optString(1))) return;
-        h.put(new JSONArray().put(String.valueOf(title)).put(url).put(System.currentTimeMillis()));
-        while (h.length() > 300) h.remove(0);
-        save("history", h);
+        history().add(String.valueOf(title), url);
     }
 
     private static int indexOf(JSONArray list, String url) {
@@ -2778,13 +3230,20 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
         if (req == REQ_IMAGE && result == RESULT_OK && data != null && data.getData() != null) {
-            try (InputStream in = getContentResolver().openInputStream(data.getData())) {
-                Bitmap b = in == null ? null : decodeScaled(readAll(in));
-                if (b == null) toast("เปิดรูปนี้ไม่ได้");
-                else searchImage(b);
-            } catch (IOException | RuntimeException e) {
-                toast("เปิดรูปนี้ไม่ได้");
-            }
+            Uri picked = data.getData();
+            new Thread(() -> { // a photo from the cloud may still have to download
+                Bitmap b = null;
+                try (InputStream in = getContentResolver().openInputStream(picked)) {
+                    if (in != null) b = decodeScaled(readAll(in));
+                } catch (IOException | RuntimeException ignored) {
+                }
+                Bitmap got = b;
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    if (got == null) toast("เปิดรูปนี้ไม่ได้");
+                    else searchImage(got);
+                });
+            }).start();
         }
         if (req == REQ_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
