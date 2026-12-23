@@ -1,5 +1,11 @@
 plugins { id 'com.android.application' }
 
+// The release job passes -PversionCode=N, where vN is the release tag it creates. The app's updater
+// compares that tag number with its own versionCode. Local builds and the branch checks get 1.
+def buildNumber = (findProperty('versionCode') ?: '1') as Integer
+def buildLabel = findProperty('versionCode') ? "build $buildNumber" : 'build dev'
+def keystorePassword = System.getenv('KEYSTORE_PASSWORD')
+
 android {
     namespace 'com.safebrowser'
     compileSdk 34
@@ -7,26 +13,42 @@ android {
         applicationId 'com.safebrowser'
         minSdk 29
         targetSdk 34
-        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer) // must match the release tag number
-        versionName "build ${System.getenv('GITHUB_RUN_NUMBER') ?: 'dev'}"
+        versionCode buildNumber
+        versionName buildLabel
     }
     signingConfigs {
         release {
             storeFile file(System.getenv('KEYSTORE_PATH') ?: 'release.jks')
-            storePassword System.getenv('KEYSTORE_PASSWORD')
+            storePassword keystorePassword
             keyAlias 'safebrowser'
-            keyPassword System.getenv('KEYSTORE_PASSWORD')
+            keyPassword keystorePassword
         }
     }
     buildTypes {
-        release { signingConfig signingConfigs.release }
+        debug {
+            // installs beside the real app instead of replacing it
+            applicationIdSuffix '.debug'
+            versionNameSuffix ' debug'
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Without the keystore secret this builds app-release-unsigned.apk, which is enough to catch
+            // R8 and lint errors on branches. Only the release job in CI has the secret.
+            if (keystorePassword) signingConfig signingConfigs.release
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     testOptions { unitTests.returnDefaultValues = true }
-    lint { checkReleaseBuilds false }
+    lint {
+        // Lists the issues the code already had, so lint fails only on new errors.
+        // assembleRelease runs the fatal checks too (checkReleaseBuilds is on by default).
+        baseline = file('lint-baseline.xml')
+    }
 }
 
 dependencies {
@@ -34,4 +56,6 @@ dependencies {
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
     implementation 'androidx.webkit:webkit:1.8.0'
     testImplementation 'junit:junit:4.13.2'
+    // android.jar only has stubs for org.json; this is the real implementation for unit tests
+    testImplementation 'org.json:json:20261213'
 }

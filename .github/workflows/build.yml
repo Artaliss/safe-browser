@@ -1,31 +1,133 @@
 name: build-apk
+
+# Every branch push and pull request runs `check`. A push to main also runs `release`, which
+# publishes release vN with the signed APK. The app's updater offers the newest release to the phone.
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: ['**', '!dependabot/**']  # Dependabot branches are checked through their pull requests
+  pull_request:
+  workflow_dispatch:  # runs `check` only; `release` needs a push to main
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
-  build:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      # A newer push to the same branch cancels this one. On main the newer run then releases both pushes.
+      group: check-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - uses: gradle/actions/setup-gradle@v3
-        with: { gradle-version: '8.7' }
-      - run: echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          cache-provider: basic  # the MIT-licensed provider, a thin layer over actions/cache
+      # assembleRelease builds unsigned here (no secrets), so R8 and release lint errors show up on branches too
+      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          path: app/build/outputs/apk/debug/app-debug.apk
+          archive: false  # the artifact is the .apk itself, so a phone can open it without unzipping
+          retention-days: 7
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: reports
+          path: app/build/reports/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  release:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      # one release at a time, so two pushes in a row never pick the same tag
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # every tag, and the history the release notes come from
+          persist-credentials: false
+      - id: plan
+        name: Pick the next tag and check whether the app changed
+        run: |
+          # Only the newest commit on main ships. A re-run of an older run would otherwise publish
+          # older code under a higher number, and the phone would take it as an update.
+          tip=$(git rev-parse origin/main)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice::main has moved on to $tip, and the run for that commit does the release."
+            echo "ship=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(git tag --list 'v*' | sed -n 's/^v\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)
+          next=$(( ${last:-0} + 1 ))
+          # What goes into the APK. A push that touches nothing here (the workflow, docs, tests,
+          # the lint baseline) would ship the same app under a new number, so it is not released.
+          paths=(app ':(exclude)app/src/test' ':(exclude)app/src/androidTest' ':(exclude)app/lint-baseline.xml'
+                 '*.gradle' '*.gradle.kts' gradle.properties 'gradle/*.toml')
+          if [ -n "$last" ] && git diff --quiet "v$last" "$GITHUB_SHA" -- "${paths[@]}"; then
+            echo "::notice::Nothing in the app changed since v$last, so there is no release."
+            echo "ship=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The app shows these notes in its update dialog: one line per commit since the last release
+          # that changed the app. %s is the subject line only, so Co-Authored-By trailers never appear.
+          git log --no-merges --format='- %s' "${last:+v$last..}$GITHUB_SHA" -- "${paths[@]}" > "$RUNNER_TEMP/notes.md"
+          [ -s "$RUNNER_TEMP/notes.md" ] || echo "- Build $next" > "$RUNNER_TEMP/notes.md"
+          echo "Release v$next, after v${last:-none}:"
+          cat "$RUNNER_TEMP/notes.md"
+          echo "number=$next" >> "$GITHUB_OUTPUT"
+          echo "ship=true" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.ship == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: steps.plan.outputs.ship == 'true'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: true  # `check` on main already saves the cache
+      - if: steps.plan.outputs.ship == 'true'
+        name: Decode the keystore
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::The KEYSTORE_B64 or KEYSTORE_PASSWORD secret is missing."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-      - run: gradle testReleaseUnitTest assembleRelease
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      - if: steps.plan.outputs.ship == 'true'
+        name: Build the signed APK
+        # versionCode must equal the tag number: the updater compares the two
+        run: |
+          ./gradlew assembleRelease -PversionCode="$VERSION"
+          cp app/build/outputs/apk/release/app-release.apk SafeBrowser.apk
         env:
+          VERSION: ${{ steps.plan.outputs.number }}
           KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      - run: cp app/build/outputs/apk/release/app-release.apk SafeBrowser.apk
-      # the app polls releases/latest and compares the tag number with its versionCode
-      - run: gh release create "v$GITHUB_RUN_NUMBER" SafeBrowser.apk --title "Build $GITHUB_RUN_NUMBER" --notes "$NOTES"
+      - if: steps.plan.outputs.ship == 'true'
+        name: Publish the release
+        # --target: tag the commit that was built, even if main has moved on since
+        run: gh release create "v$VERSION" SafeBrowser.apk --target "$GITHUB_SHA" --title "Build $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
         env:
+          VERSION: ${{ steps.plan.outputs.number }}
           GH_TOKEN: ${{ github.token }}
-          NOTES: ${{ github.event.head_commit.message }}
-      - uses: actions/upload-artifact@v4
-        with: { name: SafeBrowser-apk, path: SafeBrowser.apk }
+          GH_REPO: ${{ github.repository }}
