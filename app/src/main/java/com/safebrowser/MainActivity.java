@@ -5,13 +5,18 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -23,6 +28,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -45,6 +51,9 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.SafeBrowsingResponse;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -55,6 +64,7 @@ import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -253,7 +263,27 @@ public class MainActivity extends Activity {
         int seq, hops;
         boolean asking;
         AlertDialog dialog;
+        WebView from; // the WebView whose page started this
+        Set<String> finger; // sites of the link or form under the user's finger when it started (see noteFingerTarget)
+        // where the opener was when the check started; land() gives up if the user has moved on since
+        String openerUrl;
+        int openerIndex = -1;
     }
+
+    // Loads the app starts itself (address bar, bookmarks, a link from another app, a tab coming back, a jump the user
+    // approved) are the user's pick, so their server redirects need no question. Trust ends when a page commits.
+    private final Set<WebView> appLoads = Collections.newSetFromMap(new WeakHashMap<>());
+    // sites of what was under the finger in each tab's last touch: a link, or the address its form button sends to
+    private final Map<Tab, Set<String>> fingers = new WeakHashMap<>();
+    // the last main-frame POST each WebView sent, written from the network thread (see postedJump)
+    private final Map<WebView, String> posted = Collections.synchronizedMap(new WeakHashMap<>());
+    private final Map<WebView, String> committed = new WeakHashMap<>(); // site of the page each tab's WebView last showed
+    // JavaScript dialogs per tab: how many since its page started, and the site the user silenced
+    private final Map<Tab, Integer> dialogCount = new WeakHashMap<>();
+    private final Map<Tab, String> mutedSite = new WeakHashMap<>();
+    private AlertDialog jsAsk;
+    private static final int DIALOGS_PER_PAGE = 3;
+    private static final int JS_ALERT = 0, JS_CONFIRM = 1, JS_PROMPT = 2, JS_LEAVE = 3;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -293,10 +323,11 @@ public class MainActivity extends Activity {
         migrateHosts();
         JSONArray mine = load("blocklist");
         for (int i = 0; i < mine.length(); i++) userBlocked.add(mine.optString(i));
+        blockInServiceWorkers(adHosts, userBlocked);
 
         bar.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_GO || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                web.loadUrl(toUrl(bar.getText().toString()));
+                appLoad(web, toUrl(bar.getText().toString()));
                 hideKeyboard(bar);
                 web.requestFocus();
                 return true;
@@ -322,12 +353,16 @@ public class MainActivity extends Activity {
         if (page != null && cur.blank) cur.state = page;
         if (saved == null) handleIntent(getIntent()); // recreate() would reopen the same link
         if (System.currentTimeMillis() - prefs.getLong("lastUpdateCheck", 0) > 6 * 3600_000L) checkUpdate(false);
+        // an update download that finished while the app was closed still gets looked over
+        long update = prefs.getLong("updateId", -1);
+        if (update >= 0 && !UpdateCheck.finished(getApplicationContext(), update)) UpdateCheck.listen(getApplicationContext());
     }
 
     // ---- self-update from GitHub Releases ----
 
     private static final String RELEASES = "https://api.github.com/repos/Artaliss/safe-browser/releases/latest";
     private static final String DOWNLOAD_PREFIX = "https://github.com/Artaliss/safe-browser/releases/download/";
+    private static final String UPDATE_APK = "SafeBrowser.apk"; // the release file build.yml uploads
 
     private long installedVersion() {
         try {
@@ -338,6 +373,11 @@ public class MainActivity extends Activity {
     }
 
     private void checkUpdate(boolean manual) {
+        // a debug build is a change being tried out; the release would install over it
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            if (manual) toast("บิลด์ทดสอบไม่เช็กอัปเดต");
+            return;
+        }
         prefs.edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply();
         new Thread(() -> {
             try {
@@ -352,7 +392,14 @@ public class MainActivity extends Activity {
                 }
                 JSONObject rel = new JSONObject(sb.toString());
                 long latest = Long.parseLong(rel.getString("tag_name").substring(1));
-                String apk = rel.getJSONArray("assets").getJSONObject(0).getString("browser_download_url");
+                JSONArray assets = rel.getJSONArray("assets");
+                String found = null;
+                for (int i = 0; i < assets.length(); i++) {
+                    JSONObject a = assets.getJSONObject(i);
+                    if (UPDATE_APK.equals(a.optString("name"))) found = a.getString("browser_download_url");
+                }
+                if (found == null) throw new IOException("รีลีสล่าสุดไม่มีไฟล์ " + UPDATE_APK);
+                String apk = found;
                 String notes = rel.optString("body");
                 runOnUiThread(() -> {
                     if (latest > installedVersion() && apk.startsWith(DOWNLOAD_PREFIX)) offerUpdate(latest, apk, notes);
@@ -368,25 +415,113 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("มีเวอร์ชันใหม่ (build " + build + ")")
                 .setMessage(notes.isEmpty() ? "อัปเดตเลยไหม" : notes)
-                .setPositiveButton("อัปเดต", (d, w) -> downloadUpdate(apk))
+                .setPositiveButton("อัปเดต", (d, w) -> downloadUpdate(build, apk))
                 .setNegativeButton("ไว้ทีหลัง", null)
                 .show();
     }
 
     // The app never installs APKs itself (that looks like a dropper to Play Protect); the system installer
     // opens when the user taps the finished download, and it only accepts an APK signed with this app's key.
-    private void downloadUpdate(String apk) {
-        String name = "SafeBrowser-" + apk.replaceAll(".*/download/v?(\\d+)/.*", "$1") + ".apk";
-        ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(new DownloadManager.Request(Uri.parse(apk))
+    // The file goes to the app's own folder, where other apps can't swap it, and UpdateCheck looks it over the
+    // moment it lands.
+    private void downloadUpdate(long build, String apk) {
+        long id = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(new DownloadManager.Request(Uri.parse(apk))
                 .setTitle("Safe Browser update")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name));
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "SafeBrowser-" + build + ".apk"));
+        prefs.edit().putLong("updateId", id).putLong("updateBuild", build).apply();
+        UpdateCheck.listen(getApplicationContext());
         new AlertDialog.Builder(this)
                 .setTitle("กำลังโหลดอัปเดต")
-                .setMessage("โหลดเสร็จแล้วจะมีแจ้งเตือน แตะแจ้งเตือนนั้นเพื่อติดตั้ง หรือเปิดไฟล์ " + name + " ในโฟลเดอร์ Download")
+                .setMessage("โหลดเสร็จแล้วจะมีแจ้งเตือน แตะแจ้งเตือนนั้นเพื่อติดตั้ง ถ้าไฟล์ที่ได้ไม่ใช่อัปเดตของแอปนี้ แอปจะลบทิ้งให้")
                 .setPositiveButton("ตกลง", null)
                 .show();
+    }
+
+    // Looks over the update download as soon as it finishes: it must be this app, the build the release named,
+    // signed with the same key as the copy installed now. Anything else is deleted before anyone opens it. It holds
+    // the application context only, so it can outlive the activity (recreate() after a dark-mode change, say).
+    static class UpdateCheck extends BroadcastReceiver {
+        private static UpdateCheck listening;
+
+        static void listen(Context app) {
+            if (listening != null) return;
+            listening = new UpdateCheck();
+            IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            // the broadcast comes from the downloads provider, another app, so the receiver must be exported to hear it
+            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(listening, f, Context.RECEIVER_EXPORTED);
+            else app.registerReceiver(listening, f);
+        }
+
+        @Override
+        public void onReceive(Context c, Intent intent) {
+            Context app = c.getApplicationContext();
+            if (!finished(app, intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1))) return;
+            if (listening != null) app.unregisterReceiver(listening);
+            listening = null;
+        }
+
+        // true once the update download is over and dealt with; false while it runs, or for anyone else's download
+        static boolean finished(Context app, long id) {
+            SharedPreferences prefs = app.getSharedPreferences("browser", Context.MODE_PRIVATE);
+            if (id < 0 || id != prefs.getLong("updateId", -1)) return false;
+            DownloadManager dm = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
+            int status;
+            String local;
+            try (Cursor q = dm.query(new DownloadManager.Query().setFilterById(id))) {
+                if (q == null || !q.moveToFirst()) { // cancelled by the user
+                    prefs.edit().remove("updateId").apply();
+                    return true;
+                }
+                status = q.getInt(q.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                local = q.getString(q.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI));
+            }
+            if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return false;
+            prefs.edit().remove("updateId").apply();
+            if (status == DownloadManager.STATUS_FAILED) return true;
+            String problem = problem(app, local == null ? null : Uri.parse(local).getPath(), prefs.getLong("updateBuild", 0));
+            if (problem != null) {
+                dm.remove(id); // takes the file and its notification away
+                Toast.makeText(app, "ลบไฟล์อัปเดตทิ้งแล้ว เพราะ" + problem, Toast.LENGTH_LONG).show();
+            }
+            return true;
+        }
+
+        // null when the file passes
+        static String problem(Context app, String path, long build) {
+            PackageManager pm = app.getPackageManager();
+            PackageInfo apk = path == null ? null : pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES);
+            if (apk == null) return "เปิดเป็นแอปไม่ได้";
+            if (!app.getPackageName().equals(apk.packageName)) return "เป็นแอปอื่น (" + apk.packageName + ")";
+            if (apk.getLongVersionCode() != build) return "เป็น build " + apk.getLongVersionCode() + " ไม่ใช่ build " + build;
+            Set<String> mine;
+            try {
+                mine = signers(pm.getPackageInfo(app.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES));
+            } catch (PackageManager.NameNotFoundException e) {
+                return "อ่านลายเซ็นของแอปที่ติดตั้งอยู่ไม่ได้";
+            }
+            Set<String> theirs = signers(apk);
+            if (mine.isEmpty() || theirs.isEmpty()) return "อ่านลายเซ็นไม่ได้";
+            if (!mine.equals(theirs)) return "เซ็นด้วยกุญแจคนละดอกกับแอปที่ติดตั้งอยู่";
+            return null;
+        }
+
+        // SHA-256 of each certificate the package's contents are signed with now
+        static Set<String> signers(PackageInfo info) {
+            Set<String> out = new HashSet<>();
+            if (info == null || info.signingInfo == null) return out;
+            for (android.content.pm.Signature s : info.signingInfo.getApkContentsSigners()) {
+                try {
+                    StringBuilder hex = new StringBuilder();
+                    for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()))
+                        hex.append(String.format("%02x", b));
+                    out.add(hex.toString());
+                } catch (java.security.NoSuchAlgorithmException ignored) {
+                }
+            }
+            return out;
+        }
     }
 
     @Override
@@ -397,7 +532,9 @@ public class MainActivity extends Activity {
 
     // links opened from other apps (when chosen as the default browser)
     private void handleIntent(Intent intent) {
-        if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) newTab(intent.getData().toString());
+        // http and https only: another app could hand over javascript:, file: or intent: links too
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null && isWeb(intent.getData()))
+            newTab(intent.getData().toString());
     }
 
     @Override
@@ -585,6 +722,7 @@ public class MainActivity extends Activity {
         t.view.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
         Bundle state = t.state;
         t.state = null;
+        appLoads.add(t.view); // the tab's own page, so its redirects are trusted like any load of the app's
         // a bundle can restore an empty history, which loads nothing
         if (state == null || t.view.restoreState(state) == null || t.view.copyBackForwardList().getSize() == 0) t.view.loadUrl(url);
     }
@@ -605,7 +743,7 @@ public class MainActivity extends Activity {
             restSoon(); // so restTabs looks at it again once that time is up, even if the page never finishes
             updateTabUi();
         }
-        t.view.loadUrl(url);
+        appLoad(t.view, url);
         return t;
     }
 
@@ -1409,6 +1547,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSafeBrowsingEnabled(true); // on by default too, but a WebView update or a policy could turn it off
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         // darkens sites that have no dark style of their own; needs the Dark (non-light) theme on targetSdk 33+
@@ -1438,9 +1577,13 @@ public class MainActivity extends Activity {
                 }
                 // a redirect, or a script jumping without a tap, to another site: follow it out of sight, then block or ask
                 String from = siteOf(view.getUrl()), site = siteOf(to.toString());
-                if (req.hasGesture() && !req.isRedirect()) tapped.put(tab, site);
-                if ((req.isRedirect() || !req.hasGesture()) && !from.isEmpty() && !from.equals(site)
-                        && !(req.isRedirect() && site.equals(tapped.get(tab)))) {
+                if (!req.isRedirect()) appLoads.remove(view); // a new navigation ends the trust an app load gave its redirects
+                // A tap is the user's pick only when it goes where the link (or form) under the finger points. A page
+                // that sends every tap to an ad, whatever was under the finger, gets the same question as a script jump.
+                boolean picked = req.hasGesture() && !req.isRedirect() && fingerOn(tab, site);
+                if (picked) tapped.put(tab, site);
+                if (!picked && !from.isEmpty() && !from.equals(site)
+                        && !(req.isRedirect() && (site.equals(tapped.get(tab)) || appLoads.contains(view)))) {
                     checkJump(view, to.toString());
                     return true;
                 }
@@ -1468,12 +1611,25 @@ public class MainActivity extends Activity {
                     tab.blank = tab.held = false;
                     tab.state = null;
                 }
+                if (tab != null && postedJump(view, tab, url)) return;
+                if (tab != null) dialogCount.remove(tab); // a new page gets a fresh allowance of alerts
                 if (view == web && !bar.hasFocus()) bar.setText(url);
                 requested.remove(view);
             }
 
             @Override
+            public void onSafeBrowsingHit(WebView view, WebResourceRequest req, int threat, SafeBrowsingResponse cb) {
+                // false: don't send Google a report about this visit
+                cb.backToSafety(false);
+                blocked("เว็บอันตรายตาม Google Safe Browsing (" + req.getUrl().getHost() + ")");
+                if (pending.containsKey(view)) drop(view);
+                else leaveIfUntouched(tabOf.get(view)); // a popup tab nobody touched has nothing safe to go back to
+            }
+
+            @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                // a form sent by POST skips shouldOverrideUrlLoading; onPageStarted checks where it went (see postedJump)
+                if (req.isForMainFrame() && "POST".equalsIgnoreCase(req.getMethod())) posted.put(view, req.getUrl().toString());
                 String host = req.getUrl().getHost();
                 if (host != null) requested.computeIfAbsent(view, k -> new ConcurrentHashMap<>()).merge(host.toLowerCase(), 1, Integer::sum);
                 if (!isAd(host, adHosts) && !isUserBlocked(host)) return null;
@@ -1507,6 +1663,39 @@ public class MainActivity extends Activity {
             @Override
             public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message msg) {
                 return openPopup(view, msg);
+            }
+
+            // window.close(): sign-in and payment popups end this way once they are done
+            @Override
+            public void onCloseWindow(WebView window) {
+                if (pending.containsKey(window)) {
+                    discard(window);
+                    return;
+                }
+                Tab tab = tabOf.get(window);
+                if (tab != null) ui.post(() -> {
+                    if (allTabs().contains(tab)) closeToOpener(tab);
+                });
+            }
+
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                return jsDialog(view, url, message, null, result, JS_ALERT);
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                return jsDialog(view, url, message, null, result, JS_CONFIRM);
+            }
+
+            @Override
+            public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
+                return jsDialog(view, url, message, value, result, JS_PROMPT);
+            }
+
+            @Override
+            public boolean onJsBeforeUnload(WebView view, String url, String message, JsResult result) {
+                return jsDialog(view, url, message, null, result, JS_LEAVE);
             }
 
             @Override
@@ -1556,7 +1745,10 @@ public class MainActivity extends Activity {
         });
 
         w.setDownloadListener((url, ua, disposition, mime, length) -> {
-            confirmDownload(url, ua, disposition, mime);
+            // the page the download came from: the tab itself, or for a popup the tab that opened it
+            Pending p = pending.get(w);
+            WebView from = p == null ? w : p.opener != null && p.opener.view != null ? p.opener.view : web;
+            confirmDownload(url, ua, disposition, mime, from == null ? null : from.getUrl());
             if (pending.containsKey(w)) discard(w); // a popup that was only a download has nothing left to show
         });
         w.setFindListener((i, count, done) -> {
@@ -1565,12 +1757,14 @@ public class MainActivity extends Activity {
         registerForContextMenu(w);
         w.setOnTouchListener((v, e) -> {
             if (pending.containsKey(w)) return true; // out of sight: touches that fall through to it go nowhere
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) noteFingerLink(w);
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 Tab tab = tabOf.get(w);
                 if (tab != null) untouched.remove(tab);
                 // getScale() is view pixels per CSS pixel (density times zoom)
                 touchX = e.getX() / w.getScale();
                 touchY = e.getY() / w.getScale();
+                noteFingerTarget(w, tab);
                 pullOk = false;
                 int seq = ++touchSeq;
                 // sites that scroll inside a div keep getScrollY() at 0, so ask the page; until it answers, no pull
@@ -1587,6 +1781,9 @@ public class MainActivity extends Activity {
     // Tapped popups load in a WebView kept out of sight and become a tab only once they settle on a site that
     // is not blocked, so a loader page ("Wait a moment, loading...") that jumps to a blocked site never shows.
     private boolean openPopup(WebView opener, Message msg) {
+        // one popup per tab at a time; a page that opens a stack of them gets the first only
+        Tab tab = tabOf.get(opener);
+        for (Pending p : pending.values()) if (p.popup && (tab != null ? p.opener == tab : p.from == opener)) return false;
         WebView v = hidden(opener, true);
         ((WebView.WebViewTransport) msg.obj).setWebView(v);
         msg.sendToTarget();
@@ -1596,13 +1793,29 @@ public class MainActivity extends Activity {
     // A tab is being sent to another site by a redirect or a script. Follow the hops out of sight first,
     // so a chain that ends on a blocked site stops without a question.
     private void checkJump(WebView view, String url) {
+        checkJump(view, url, false);
+    }
+
+    // back: the tab is also going back one page (see postedJump), so that page is where land() expects to find it
+    private void checkJump(WebView view, String url, boolean back) {
         Tab tab = tabOf.get(view);
         if (tab == null) return;
         if (redirectAsk != null && redirectAsk.isShowing()) return; // pages that keep firing jumps get one question
         if (checking(tab)) return; // one check per tab at a time
         WebView v = hidden(view, false);
+        Pending p = pending.get(v);
         String site = tapped.get(tab);
-        if (site != null && !site.isEmpty()) pending.get(v).sites.add(site);
+        if (site != null && !site.isEmpty()) p.sites.add(site);
+        if (p.finger != null) p.sites.addAll(p.finger); // ending up where the finger pointed needs no question
+        if (back) {
+            // the page on screen is the one being checked, so the page before it stands for the tab
+            android.webkit.WebBackForwardList list = view.copyBackForwardList();
+            p.openerIndex = list.getCurrentIndex() - 1;
+            p.openerUrl = p.openerIndex < 0 ? null : list.getItemAtIndex(p.openerIndex).getUrl();
+            p.sites.remove(siteOf(view.getUrl()));
+            if (p.openerUrl != null) p.sites.add(siteOf(p.openerUrl));
+            p.sites.remove(siteOf(url));
+        }
         v.loadUrl(url);
     }
 
@@ -1612,6 +1825,10 @@ public class MainActivity extends Activity {
         Pending p = new Pending();
         p.opener = tabOf.get(from);
         p.popup = popup;
+        p.from = from;
+        p.finger = fingers.get(p.opener);
+        p.openerUrl = from.getUrl();
+        p.openerIndex = from.copyBackForwardList().getCurrentIndex();
         String site = siteOf(from.getUrl());
         if (!site.isEmpty()) p.sites.add(site);
         pending.put(v, p);
@@ -1634,9 +1851,10 @@ public class MainActivity extends Activity {
         else if (isUserBlocked(host)) blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
         else if (isAd(host, adHosts)) blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
         else {
-            // the link a popup opened with is the user's pick; where it bounces after that is not
+            // the link a popup opened with is the user's pick, if it is the link under the finger; where it
+            // bounces after that is not
             String site = siteOf(url);
-            if (p.popup && p.hops == 0 && !redirect && !site.isEmpty()) p.sites.add(site);
+            if (p.popup && p.hops == 0 && !redirect && !site.isEmpty() && p.finger != null && p.finger.contains(site)) p.sites.add(site);
             p.hops++;
             p.seq++;
             return true;
@@ -1704,11 +1922,20 @@ public class MainActivity extends Activity {
         String url = p.landed;
         discard(v);
         if (p.opener == null || !allTabs().contains(p.opener)) return;
-        untouched.remove(p.opener);
-        if (p.opener.view != null) {
-            p.opener.view.loadUrl(url);
+        WebView o = p.opener.view;
+        if (o != null) {
+            // the check ran a while; if the user went to another page or back in the meantime, stay there
+            if (o.copyBackForwardList().getCurrentIndex() != p.openerIndex || !String.valueOf(o.getUrl()).equals(String.valueOf(p.openerUrl))) {
+                toast("หน้าเว็บเปลี่ยนไปแล้ว เลยไม่พาไป");
+                return;
+            }
+            untouched.remove(p.opener);
+            // the hidden WebView has just loaded this page, so take it from the cache; onPageFinished sets the mode back
+            o.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            appLoad(o, url);
             return;
         }
+        untouched.remove(p.opener);
         // asleep after all (restTabs keeps a tab whose jump is being checked, so this is rare): it opens there when shown
         p.opener.url = url;
         p.opener.title = "";
@@ -1725,6 +1952,7 @@ public class MainActivity extends Activity {
         String url = w.getUrl();
         Tab t = new Tab(url == null ? "" : url, "");
         attach(t, w);
+        committed.put(w, siteOf(url));
         boolean open = opener != null && allTabs().contains(opener);
         Group g = open ? groupOf(opener) : null;
         if (g != null) g.tabs.add(t);
@@ -1772,6 +2000,132 @@ public class MainActivity extends Activity {
         closeTab(tab);
     }
 
+    // A load the app starts itself; its server redirects pass without a question (see appLoads).
+    private void appLoad(WebView v, String url) {
+        appLoads.add(v);
+        v.loadUrl(url);
+    }
+
+    // What a tap at (x, y), in CSS pixels, could open: the link under the finger, or where the form around the
+    // button or field under it sends (a field counts, since Enter on the keyboard sends its form). Attributes are
+    // read through Element.prototype because an input named "action" would hide form.action. It reads the main
+    // document only; a link inside an iframe comes from noteFingerLink.
+    private static final String FINGER_JS = "(function(x,y){var e=document.elementFromPoint(x,y),r=[];if(!e)return r;"
+            + "function at(n,a){var v=Element.prototype.getAttribute.call(n,a);try{return new URL(v||'',document.baseURI).href;}catch(x){return '';}}"
+            + "var a=e.closest('a[href],area[href]');if(a)r.push(at(a,'href'));"
+            + "var b=e.closest('button,input'),f=e.closest('form')||(b&&b.form);"
+            + "if(b&&b.hasAttribute('formaction'))r.push(at(b,'formaction'));if(f)r.push(at(f,'action'));return r;})";
+
+    // Finger down: ask the page what is under it now, so the answer is in before the page reacts to the tap.
+    private void noteFingerTarget(WebView w, Tab tab) {
+        if (tab == null) return;
+        Set<String> sites = new HashSet<>();
+        fingers.put(tab, sites);
+        w.evaluateJavascript(FINGER_JS + "(" + touchX + "," + touchY + ")", r -> {
+            try {
+                JSONArray a = new JSONArray(r);
+                for (int i = 0; i < a.length(); i++) addSite(sites, a.optString(i));
+            } catch (JSONException ignored) {
+            }
+        });
+    }
+
+    // Finger up: WebView's own hit test, which also sees links inside iframes.
+    private void noteFingerLink(WebView w) {
+        Set<String> sites = fingers.get(tabOf.get(w));
+        if (sites == null) return;
+        Message msg = new Handler(Looper.getMainLooper(), m -> {
+            addSite(sites, m.getData().getString("url"));
+            return true;
+        }).obtainMessage();
+        w.requestFocusNodeHref(msg);
+    }
+
+    private static void addSite(Set<String> sites, String url) {
+        if (url == null || !isWeb(Uri.parse(url))) return;
+        String site = siteOf(url);
+        if (!site.isEmpty()) sites.add(site);
+    }
+
+    private boolean fingerOn(Tab tab, String site) {
+        Set<String> sites = fingers.get(tab);
+        return sites != null && sites.contains(site);
+    }
+
+    // A form sent by POST never reaches shouldOverrideUrlLoading, so an ad script could submit one to another site
+    // and no question would come up. Runs as a tab commits a page: a POST that took the tab to another site, with no
+    // form button under the finger and no load of the app's own behind it, goes back and is checked like a jump.
+    private boolean postedJump(WebView view, Tab tab, String url) {
+        boolean fromApp = appLoads.remove(view);
+        String post = posted.remove(view);
+        String site = siteOf(url), before = committed.put(view, site);
+        if (fromApp || post == null || !noFragment(url).equals(noFragment(post)) || before == null || before.isEmpty()
+                || site.isEmpty() || before.equals(site) || fingerOn(tab, site)) return false;
+        committed.put(view, before);
+        checkJump(view, url, true);
+        view.stopLoading();
+        if (view.canGoBack()) view.goBack();
+        else view.loadUrl("about:blank");
+        return true;
+    }
+
+    private static String noFragment(String url) {
+        int hash = url.indexOf('#');
+        return hash < 0 ? url : url.substring(0, hash);
+    }
+
+    // alert, confirm, prompt and "leave this page?". Only the tab on screen shows them, at most DIALOGS_PER_PAGE per
+    // page load, under a title that names the site, with a box to silence the site. Popups and jump checks out of
+    // sight get none, so they can't put a box over the page the user is looking at.
+    private boolean jsDialog(WebView view, String url, String message, String value, JsResult result, int kind) {
+        Tab tab = tabOf.get(view);
+        String page = url != null && isWeb(Uri.parse(url)) ? url : view.getUrl();
+        String host = page == null ? null : Uri.parse(page).getHost();
+        String site = siteOf(page);
+        int count = tab == null ? 0 : dialogCount.getOrDefault(tab, 0);
+        if (tab == null || view != web || host == null || site.equals(mutedSite.get(tab)) || count >= DIALOGS_PER_PAGE
+                || (jsAsk != null && jsAsk.isShowing())) {
+            if (kind == JS_LEAVE) result.confirm(); // so a page can't hold the user in place
+            else result.cancel();
+            return true;
+        }
+        dialogCount.put(tab, count + 1);
+        float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Math.round(20 * d), Math.round(4 * d), Math.round(20 * d), 0);
+        EditText field = kind == JS_PROMPT ? new EditText(this) : null;
+        if (field != null) {
+            field.setSingleLine(true);
+            field.setText(value);
+            box.addView(field);
+        }
+        CheckBox mute = new CheckBox(this);
+        mute.setText("ไม่ต้องแสดงกล่องจากหน้านี้อีก");
+        box.addView(mute);
+        boolean[] answered = {false};
+        Consumer<Boolean> answer = ok -> {
+            if (answered[0]) return;
+            answered[0] = true;
+            if (mute.isChecked()) mutedSite.put(tab, site);
+            if (!ok) result.cancel();
+            else if (field != null) ((JsPromptResult) result).confirm(field.getText().toString());
+            else result.confirm();
+        };
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setView(box).setOnDismissListener(x -> answer.accept(false));
+        if (kind == JS_LEAVE) {
+            b.setTitle("ออกจาก " + host + " ไหม").setMessage("สิ่งที่กรอกไว้ในหน้านี้อาจหายไป")
+                    .setPositiveButton("ออก", (x, i) -> answer.accept(true))
+                    .setNegativeButton("อยู่ต่อ", (x, i) -> answer.accept(false));
+        } else {
+            String text = message == null ? "" : message.length() > 1000 ? message.substring(0, 1000) + "…" : message;
+            b.setTitle(host + " แจ้งว่า").setMessage(text).setPositiveButton("ตกลง", (x, i) -> answer.accept(true));
+            if (kind != JS_ALERT) b.setNegativeButton("ยกเลิก", (x, i) -> answer.accept(false));
+        }
+        jsAsk = b.show();
+        return true;
+    }
+
     // What a tab does once its page has finished loading.
     private void pageDone(WebView view, String url) {
         applyHidden(view, url);
@@ -1787,21 +2141,30 @@ public class MainActivity extends Activity {
         if (host != null && (host.equals("youtube.com") || host.endsWith(".youtube.com"))) view.evaluateJavascript(SKIP_YT_ADS, null);
     }
 
-    private void confirmDownload(String url, String ua, String disposition, String mime) {
+    // Characters that flip the direction of the text after them: "photo<RLO>gpj.apk" shows as "photokpa.jpg".
+    private static final String BIDI_CONTROLS = "[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]";
+
+    // page: the address of the page the file came from
+    private void confirmDownload(String url, String ua, String disposition, String mime, String page) {
         Uri u = Uri.parse(url);
         if (!isWeb(u)) {
             toast("ดาวน์โหลดไฟล์แบบนี้ไม่ได้");
             return;
         }
-        String name = URLUtil.guessFileName(url, disposition, mime);
-        boolean apk = name.toLowerCase().endsWith(".apk") || "application/vnd.android.package-archive".equals(mime);
+        String name = URLUtil.guessFileName(url, disposition, mime).replaceAll(BIDI_CONTROLS, "");
+        String lower = name.toLowerCase(Locale.ROOT);
+        // .apks, .xapk and .apkm are bundles that app-store installers unpack into an app
+        boolean apk = lower.endsWith(".apk") || lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm")
+                || "application/vnd.android.package-archive".equals(mime);
         new AlertDialog.Builder(this)
                 .setTitle(apk ? "⚠ ไฟล์ติดตั้งแอป" : "ดาวน์โหลดไฟล์?")
                 .setMessage(name + "\nจาก " + u.getHost()
-                        + (apk ? "\n\nไฟล์ .apk ใช้ติดตั้งแอป ถ้าไม่ได้ตั้งใจโหลดเอง อย่าโหลด อาจเป็นไวรัส" : ""))
+                        + (apk ? "\n\nไฟล์แบบนี้ใช้ติดตั้งแอป ถ้าไม่ได้ตั้งใจโหลดเอง อย่าโหลด อาจเป็นไวรัส" : ""))
                 .setPositiveButton("ดาวน์โหลด", (d, w) -> {
                     DownloadManager.Request r = new DownloadManager.Request(u);
-                    String cookie = CookieManager.getInstance().getCookie(url);
+                    // a file from the page's own site may need its sign-in; one from any other site gets no cookies
+                    String cookie = page != null && sameSite(u.getHost(), Uri.parse(page).getHost())
+                            ? CookieManager.getInstance().getCookie(url) : null;
                     if (cookie != null) r.addRequestHeader("Cookie", cookie);
                     r.addRequestHeader("User-Agent", ua);
                     r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
@@ -1878,7 +2241,7 @@ public class MainActivity extends Activity {
             names.add("ค้นหารูปนี้ด้วย Yandex");
             acts.add(() -> newTab("https://yandex.com/images/search?rpt=imageview&url=" + Uri.encode(img)));
             names.add("ดาวน์โหลดรูป");
-            acts.add(() -> confirmDownload(img, web.getSettings().getUserAgentString(), null, null));
+            acts.add(() -> confirmDownload(img, web.getSettings().getUserAgentString(), null, null, web.getUrl()));
             if (l == null) {
                 names.add("คัดลอกที่อยู่รูป");
                 acts.add(() -> copy(img));
@@ -2057,12 +2420,26 @@ public class MainActivity extends Activity {
         Group g = groupOf(cur);
         new Thread(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(imageUrl).openConnection();
-                c.setRequestProperty("User-Agent", ua);
-                if (cookie != null) c.setRequestProperty("Cookie", cookie);
-                if (referer != null) c.setRequestProperty("Referer", referer);
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(15000);
+                // redirects are followed by hand: HttpURLConnection would carry the cookies to whatever host comes next
+                URL at = new URL(imageUrl);
+                String send = cookie;
+                HttpURLConnection c;
+                for (int hop = 0; ; hop++) {
+                    c = (HttpURLConnection) at.openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setRequestProperty("User-Agent", ua);
+                    if (send != null) c.setRequestProperty("Cookie", send);
+                    if (referer != null) c.setRequestProperty("Referer", referer);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(15000);
+                    String next = c.getResponseCode() / 100 == 3 ? c.getHeaderField("Location") : null;
+                    if (next == null) break;
+                    c.disconnect();
+                    URL to = new URL(at, next);
+                    if (hop >= 5 || !isWeb(Uri.parse(to.toString()))) throw new IOException("redirect");
+                    if (!to.getHost().equalsIgnoreCase(at.getHost())) send = null; // another host: go on without cookies
+                    at = to;
+                }
                 Bitmap b;
                 try (InputStream in = c.getInputStream()) {
                     b = decodeScaled(readAll(in));
@@ -2304,7 +2681,7 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("แปลหน้านี้เป็น")
-                .setItems(names, (d, i) -> web.loadUrl("https://translate.google.com/translate?sl=auto&tl="
+                .setItems(names, (d, i) -> appLoad(web, "https://translate.google.com/translate?sl=auto&tl="
                         + LANGS[i] + "&u=" + Uri.encode(url)))
                 .setNegativeButton("ยกเลิก", null)
                 .show();
@@ -2720,7 +3097,7 @@ public class MainActivity extends Activity {
             int at = i;
             card.setOnClickListener(v -> {
                 dlg[0].dismiss();
-                web.loadUrl(url);
+                appLoad(web, url);
             });
             card.setOnLongClickListener(v -> {
                 JSONArray now = load("history");
@@ -2773,7 +3150,7 @@ public class MainActivity extends Activity {
         }
         AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle(title).setNegativeButton("ปิด", null);
         if (n == 0) d.setMessage("ยังไม่มีรายการ");
-        else d.setItems(names, (dlg, i) -> web.loadUrl(urls[i]));
+        else d.setItems(names, (dlg, i) -> appLoad(web, urls[i]));
         if (extra != null) d.setNeutralButton(extra, (dlg, i) -> extraAction.run());
         d.show();
     }
@@ -2855,6 +3232,19 @@ public class MainActivity extends Activity {
     private void hideKeyboard(View v) {
         v.clearFocus();
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0);
+    }
+
+    // A page's service worker fetches outside any WebView, where shouldInterceptRequest never sees the request.
+    // Static, so the worker client doesn't keep a finished activity alive; each new activity sets its own.
+    private static void blockInServiceWorkers(Set<String> ads, Set<String> mine) {
+        android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebResourceRequest req) {
+                String host = req.getUrl().getHost();
+                if (!isAd(host, ads) && !isAd(host, mine)) return null;
+                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+            }
+        });
     }
 
     private void blocked(String what) {

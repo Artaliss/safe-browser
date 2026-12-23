@@ -5,7 +5,14 @@
         android:label="Safe Browser"
         android:icon="@android:drawable/ic_menu_search"
         android:theme="@style/Light"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+        <!-- WebView turns Safe Browsing on by default; this keeps it on whatever the default becomes -->
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
