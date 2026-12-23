@@ -31,6 +31,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
         with:
           cache-provider: basic  # the MIT-licensed provider, a thin layer over actions/cache
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: '24'
+      # The scripts the app puts into pages live in res/raw; a syntax error there would only show up on a phone.
+      - name: Check the page scripts parse
+        run: |
+          for f in app/src/main/res/raw/*.js; do
+            echo "node --check $f"
+            node --check "$f"
+          done
       # assembleRelease builds unsigned here (no secrets), so R8 and release lint errors show up on branches too
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
         r.run();
     }, "io"));
     private boolean docStart; // WebView can add scripts at document start
+    private Scripts scripts; // what the app puts into pages, from res/raw
     private String startScript, cleanScript; // see onCreate
     private boolean dark;
     private final BlockList lists = new BlockList();
@@ -175,101 +176,6 @@ public class MainActivity extends Activity {
     // popup's counts carry over when it becomes a tab.
     private final Map<WebView, Map<String, Integer>> requested = new ConcurrentHashMap<>();
 
-    // Removes full-screen click-hijack layers (transparent links, ad iframes, empty boxes) while the page settles.
-    // Only what lies under the middle and four inner corners of the screen gets looked at, since a layer that
-    // big covers all five, and the look repeats after the page changes, at most every 0.8 s, for 15 s.
-    private static final String UNCOVER_AUTO = "(function(){if(window.__sbUncover)return;window.__sbUncover=1;var D=document;"
-            + "function cover(e,w,h){if(!/^(A|DIV|IFRAME)$/.test(e.tagName)||!D.body||!D.body.contains(e))return false;"
-            + "var s=getComputedStyle(e);if(s.position!=='fixed'||(parseInt(s.zIndex)||0)<100)return false;"
-            + "var r=e.getBoundingClientRect();if(r.width<w*.8||r.height<h*.8)return false;"
-            + "if(e.querySelector('input,textarea,[contenteditable]')||e.contains(D.activeElement))return false;"
-            + "return e.tagName!=='DIV'||(!(e.innerText||'').trim()&&!e.querySelector('video,img,canvas'));}"
-            + "function k(){var w=innerWidth,h=innerHeight,P=[.5,.5,.2,.2,.8,.2,.2,.8,.8,.8];"
-            + "for(var i=0;i<P.length;i+=2){var l=D.elementsFromPoint(w*P[i],h*P[i+1]);"
-            + "for(var j=0;j<l.length;j++)if(cover(l[j],w,h))l[j].remove();}}"
-            + "var t=0,o=new MutationObserver(function(){if(!t)t=setTimeout(function(){t=0;k();},800);});"
-            + "o.observe(D.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class']});"
-            + "k();setTimeout(function(){o.disconnect();clearTimeout(t);},15000);})()";
-    // Manual version from the menu: drops every big fixed layer and unlocks scrolling.
-    // YouTube serves its video ads from the same hosts as the videos, so host blocking can't catch them:
-    // jump each ad to its end (muted), press skip / close buttons, and unmute once the real video is back.
-    // The check stops while the page is hidden (a tab the user left, or the app in the background).
-    private static final String SKIP_YT_ADS = "(function(){if(window.__sbAd)return;window.__sbAd=1;var D=document,m=0,T=0;"
-            + "function tick(){var v=D.querySelector('video'),ad=D.querySelector('.ad-showing,.ad-interrupting');"
-            + "if(ad&&v){if(!v.muted){v.muted=true;m=1;}if(isFinite(v.duration))v.currentTime=v.duration;}"
-            + "else if(m&&v){v.muted=false;m=0;}"
-            + "D.querySelectorAll('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button,.ytp-ad-overlay-close-button')"
-            + ".forEach(function(b){b.click();});}"
-            + "function run(){if(D.hidden){clearInterval(T);T=0;}else if(!T)T=setInterval(tick,500);}"
-            + "D.addEventListener('visibilitychange',run);run();})()";
-    // Blocking a host only empties the ad; its box (often with a close button) stays. This hides anything still
-    // pointing at a blocked host together with its wrapper, fast-forwards ads in other sites' video players
-    // (JW, Video.js, VAST...) and presses their "skip ad" buttons. H is the app's own host list, which ships in
-    // the APK anyway. The user's block list never goes into pages: window.__sbBad later adds only the hosts on it
-    // that the page itself asked for (see tellBlocked). It runs once per document, at document start where
-    // WebView supports that. It only works after the page changed or while a video is on it, and never while
-    // the page is hidden.
-    private static final String AD_CLEAN = "(function(H){var W=window,D=document;if(W.__sbClean)return;"
-            + "Object.defineProperty(W,'__sbClean',{value:1});"
-            // page scripts run after this and may replace these builtins, so the originals are kept here
-            + "var C=Function.prototype.call,ends=C.bind(String.prototype.endsWith),cut=C.bind(String.prototype.slice),"
-            + "dot=C.bind(String.prototype.indexOf),U=URL,hostOf=C.bind(Object.getOwnPropertyDescriptor(U.prototype,'hostname').get),"
-            + "S=Object.create(null),G=1,T=0,dirty=1;for(var i=0;i<H.length;i++)S[H[i]]=1;"
-            // a host matches itself and its subdomains; "ads.example.com." is the same host as "ads.example.com"
-            + "function bad(u){if(!u)return false;var h;try{h=hostOf(new U(u,location.href));}catch(x){return false;}"
-            + "while(ends(h,'.'))h=cut(h,0,-1);"
-            + "for(;;){if(S[h]===1)return true;var k=dot(h,'.');if(k<0)return false;h=cut(h,k+1);}}"
-            + "function area(e){var r=e.getBoundingClientRect();return r.width*r.height;}"
-            + "function hide(e){var t=e,a=Math.max(area(e),1),p;"
-            + "while((p=t.parentElement)&&p!==D.body&&!p.querySelector('video')&&area(p)<=Math.max(a*1.6,a+20000))t=p;"
-            + "for(p=t;p&&p!==D.body;p=p.parentElement){var s=getComputedStyle(p).position;"
-            + "if(s==='fixed'||s==='sticky'){if(area(p)<innerWidth*innerHeight*.4)t=p;break;}}"
-            + "t.style.setProperty('display','none','important');}"
-            + "var AD=/(^|[-_])(ad-?showing|ad-?playing|ad-?interrupting|flag-ads|ad-?mode|ads?-?active|linear-?ad|preroll|pre-roll|vast|ima|videoad|video-ad)([-_]|$)/i;"
-            // the player element flagged as showing an ad, or null
-            + "function adBox(v){for(var p=v,n=0;p&&n<6;n++,p=p.parentElement){"
-            + "var t=((typeof p.className==='string'?p.className:'')+' '+(p.id||'')).split(/\\s+/);"
-            + "for(var i=0;i<t.length;i++)if(t[i]&&AD.test(t[i]))return p;}return null;}"
-            // no digits allowed, so countdowns like "ข้ามได้ใน 3" wait until the real button shows
-            + "var SKIP=/^(กด\\s*)?(skip|skip ads?|skip video|ข้าม|ข้ามโฆษณา|close ad|ปิดโฆษณา)\\s*[›>»▶⏭\\s]*$/i,NEAR=/skip|ข้าม|close|ปิด/i;"
-            // homemade players draw "skip" as a plain div or span, so those count too, but only inside the player
-            // that is showing the ad, and only short text gets as far as the checks that need layout
-            + "function skip(box){var l=box.querySelectorAll('[class*=skip i],[id*=skip i],button,[role=button],a,div,span');"
-            + "for(var i=0;i<l.length;i++){var b=l[i];if(b.childElementCount>2||b.disabled)continue;"
-            + "var c=(typeof b.className==='string'?b.className:'')+' '+b.id,"
-            + "k=/skip/i.test(c)&&/(^|[-_ ])ads?([-_ ]|$)|adskip|skipad/i.test(c),x=b.textContent||'';"
-            + "if(!k&&(x.length>40||!NEAR.test(x)))continue;if(b.offsetParent===null)continue;"
-            + "if(k||SKIP.test((b.innerText||'').trim()))b.click();}}"
-            // the player around an ad video: four levels up, or the element flagged as showing the ad if that is higher
-            + "function player(v,f){var p=v;for(var n=0;n<4&&p.parentElement&&p.parentElement!==D.body;n++)p=p.parentElement;"
-            + "return f&&f.contains(p)?f:p;}"
-            // content videos run long; only short clips under an ad-flagged player get skipped
-            + "function videos(){var vs=D.getElementsByTagName('video');for(var i=0;i<vs.length;i++){"
-            + "var v=vs[i],d=v.duration,f=adBox(v);if(bad(v.currentSrc)||(f&&!(d>180))){"
-            + "if(!v.__sbm){v.__sbm=1;v.muted=true;}try{v.playbackRate=16;}catch(x){}"
-            + "if(isFinite(d)&&d>0&&v.currentTime<d-.5)v.currentTime=d-.1;skip(player(v,f));}"
-            + "else if(v.__sbm){v.__sbm=0;v.muted=false;v.playbackRate=1;}}return vs.length;}"
-            + "function sweep(){var l=D.querySelectorAll('iframe,img,embed,object,a[href]');for(var i=0;i<l.length;i++){"
-            + "var e=l[i],u=e.src||e.data||e.href;if(!u||(e.__sb===u&&e.__sbg===G))continue;e.__sb=u;e.__sbg=G;if(bad(u))hide(e);}}"
-            // every 0.7 s while the page is on screen and has changed since the last sweep or has a video
-            + "function tick(){if(dirty){dirty=0;sweep();}if(!videos()&&!dirty){clearInterval(T);T=0;}}"
-            + "function run(){if(D.hidden){clearInterval(T);T=0;}else if(!T)T=setInterval(tick,700);}"
-            + "function poke(){dirty=1;run();}"
-            + "new MutationObserver(poke).observe(D,{childList:true,subtree:true,attributes:true,attributeFilter:['src','href','data']});"
-            + "D.addEventListener('visibilitychange',run);"
-            + "Object.defineProperty(W,'__sbBad',{value:function(a){var n=0;for(var i=0;i<a.length;i++){var h=''+a[i];"
-            + "if(S[h]!==1){S[h]=1;n++;}}if(n){G++;poke();}}});run();})";
-    // Asked on each finger-down at the top of a page: is the page, or a box scrolling under the finger, scrolled
-    // down? Sites that scroll inside a div keep getScrollY() at 0. It goes in at document start with AD_CLEAN,
-    // so a touch only has to call it.
-    private static final String TOP_CHECK = "(function(){var D=document;Object.defineProperty(window,'__sbTop',{value:function(x,y){"
-            + "for(var e=D.elementFromPoint(x,y);e;e=e.parentElement)if(e.scrollTop>0)return false;"
-            + "var s=D.scrollingElement;return !s||s.scrollTop<=0;}});})();";
-    private static final String UNCOVER_ALL ="(function(){var w=innerWidth,h=innerHeight,c=0;"
-            + "document.querySelectorAll('body *').forEach(function(e){var s=getComputedStyle(e);"
-            + "if(s.position!=='fixed'&&s.position!=='sticky')return;var r=e.getBoundingClientRect();"
-            + "if(r.width*r.height>w*h*.3){e.remove();c++;}});"
-            + "document.body.style.overflow=document.documentElement.style.overflow='auto';return c;})()";
     private ValueCallback<Uri[]> fileCallback;
     private View customView, cropLayer, pickerBar;
     private final Map<Tab, Tab> openedFrom = new HashMap<>(); // tab opened by a link -> the tab with that link
@@ -377,9 +283,10 @@ public class MainActivity extends Activity {
         JSONArray mine = load("blocklist");
         for (int i = 0; i < mine.length(); i++) lists.mine.add(mine.optString(i));
         blockInServiceWorkers(lists.ads, lists.mine);
+        scripts = Scripts.load(getResources());
         docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
-        cleanScript = AD_CLEAN + "(" + new JSONArray(lists.ads) + ")";
-        startScript = cleanScript + ";" + TOP_CHECK;
+        cleanScript = scripts.adClean + "(" + new JSONArray(lists.ads) + ")";
+        startScript = cleanScript + ";" + scripts.topCheck;
         thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
         tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
         if (!tabPrefs.contains("tabs") && prefs.contains("tabs")) { // older versions kept the tab list in the main prefs file
@@ -1074,24 +981,13 @@ public class MainActivity extends Activity {
         if (next < Long.MAX_VALUE) ui.postDelayed(rest, next);
     }
 
-    // true when sleep would lose something: text the user changed in a field (search boxes don't count), a
-    // focused editor with text in it, or a video or sound, not muted, that has started and not ended. A page
-    // that fills a field from a script looks the same as typing, so such a page may be kept for nothing.
-    private static final String BUSY_JS = "(function(){var f=[].some.call(document.querySelectorAll('input,textarea'),function(e){"
-            + "if(e.type==='search'||e.getAttribute('role')==='combobox'"
-            + "||/^(hidden|button|submit|reset|image|checkbox|radio|range|color|file)$/.test(e.type))return false;"
-            + "return e.value.trim()!==''&&e.value!==e.defaultValue;});"
-            + "var a=document.activeElement;if(a&&a.isContentEditable&&(a.innerText||'').trim())f=true;"
-            + "return f||[].some.call(document.querySelectorAll('video,audio'),function(m){"
-            + "return m.currentTime>0&&!m.ended&&!m.muted;});})()";
-
     // Asks the page whether sleep would lose anything. A busy page stays loaded until onStop or onTrimMemory;
     // past MAX_BUSY of them, the oldest sleeps. Scripts in iframes aren't asked, so a video in an embedded
     // player doesn't count.
     private void askBusy(Tab t) {
         WebView v = t.view;
         t.asking = true;
-        v.evaluateJavascript(BUSY_JS, r -> {
+        v.evaluateJavascript(scripts.busy, r -> {
             if (t.view != v || !t.asking) return; // asleep, closed or back on screen since
             t.asking = false;
             if ("true".equals(r)) {
@@ -2226,9 +2122,9 @@ public class MainActivity extends Activity {
             if (done && w == web) findCount.setText(count == 0 ? "0/0" : (i + 1) + "/" + count);
         });
         registerForContextMenu(w);
-        // see FINGER_START; without document-start scripts there is no probe, and only plain links count as a pick
+        // see finger_start.js; without document-start scripts there is no probe, and only plain links count as a pick
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-            WebViewCompat.addDocumentStartJavaScript(w, FINGER_START, Collections.singleton("*"));
+            WebViewCompat.addDocumentStartJavaScript(w, scripts.fingerStart, Collections.singleton("*"));
         w.setOnTouchListener((v, e) -> {
             if (pending.containsKey(w)) return true; // out of sight: touches that fall through to it go nowhere
             if (e.getActionMasked() == MotionEvent.ACTION_UP) noteFingerLink(w);
@@ -2242,10 +2138,9 @@ public class MainActivity extends Activity {
                 noteFingerTarget(w, tab, e);
                 pullOk = false;
                 int seq = ++touchSeq;
-                // sites that scroll inside a div keep getScrollY() at 0, so ask the page (TOP_CHECK); until it answers, no pull
+                // sites that scroll inside a div keep getScrollY() at 0, so ask the page (top_check.js); until it answers, no pull
                 String ask = docStart ? "window.__sbTop?__sbTop(" + touchX + "," + touchY + "):!(document.scrollingElement||{}).scrollTop"
-                        : "(function(x,y){for(var e=document.elementFromPoint(x,y);e;e=e.parentElement)"
-                        + "if(e.scrollTop>0)return false;var s=document.scrollingElement;return !s||s.scrollTop<=0;})(" + touchX + "," + touchY + ")";
+                        : scripts.topAt + "(" + touchX + "," + touchY + ")";
                 if (w.getScrollY() == 0) w.evaluateJavascript(ask, r -> { if (seq == touchSeq) pullOk = "true".equals(r); });
             }
             return false;
@@ -2497,24 +2392,6 @@ public class MainActivity extends Activity {
         v.loadUrl(url);
     }
 
-    // Installed before any page script runs (see createWebView), so it keeps the browser's own functions even if the
-    // page swaps them out later: a page that replaced elementFromPoint or URL could otherwise name any site it liked
-    // as the one under the finger. __sbFinger(x, y), in CSS pixels, gives what a tap there could open, one URL per
-    // line: the link under the finger, or where the form around the button or field under it sends (a field counts,
-    // since Enter on the keyboard sends its form). It reads the main document only; a link inside an iframe comes
-    // from noteFingerLink.
-    private static final String FINGER_START = "(function(){var c=Function.prototype.call,"
-            + "g=function(o,p){return c.bind(Object.getOwnPropertyDescriptor(o,p).get);},"
-            + "efp=c.bind(Document.prototype.elementFromPoint),cl=c.bind(Element.prototype.closest),"
-            + "ga=c.bind(Element.prototype.getAttribute),ha=c.bind(Element.prototype.hasAttribute),"
-            + "tag=g(Element.prototype,'tagName'),base=g(Node.prototype,'baseURI'),href=g(URL.prototype,'href'),"
-            + "bf=g(HTMLButtonElement.prototype,'form'),inf=g(HTMLInputElement.prototype,'form'),U=URL;"
-            + "function at(n,a){try{return href(new U(ga(n,a)||'',base(document)))+'\\n';}catch(x){return '';}}"
-            + "Object.defineProperty(window,'__sbFinger',{value:function(x,y){var r='';try{var e=efp(document,x,y);if(!e)return r;"
-            + "var a=cl(e,'a[href],area[href]');if(a)r+=at(a,'href');"
-            + "var b=cl(e,'button,input'),f=cl(e,'form')||(b?(tag(b)==='BUTTON'?bf(b):inf(b)):null);"
-            + "if(b&&ha(b,'formaction'))r+=at(b,'formaction');if(f)r+=at(f,'action');}catch(x){}return r;}});})();";
-
     // Finger down: ask the page what is under it now, so the answer is in before the page reacts to the tap.
     private void noteFingerTarget(WebView w, Tab tab, MotionEvent e) {
         if (tab == null) return;
@@ -2682,8 +2559,8 @@ public class MainActivity extends Activity {
         refreshStripFor(view);
         String host = Uri.parse(url).getHost();
         // Google's own search overlays look like full-screen layers; leave its pages alone
-        if (!isGoogle(host)) view.evaluateJavascript(UNCOVER_AUTO, null);
-        if (isYouTube(host)) view.evaluateJavascript(SKIP_YT_ADS, null);
+        if (!isGoogle(host)) view.evaluateJavascript(scripts.uncoverAuto, null);
+        if (isYouTube(host)) view.evaluateJavascript(scripts.skipYtAds, null);
     }
 
     // Characters that flip the direction of the text after them: "photo<RLO>gpj.apk" shows as "photokpa.jpg".
@@ -2738,9 +2615,7 @@ public class MainActivity extends Activity {
         } else if (type == WebView.HitTestResult.UNKNOWN_TYPE) {
             // ads in iframes or plain boxes give no link or image; offer to hide them unless it's ordinary text
             String x = String.valueOf(touchX), y = String.valueOf(touchY);
-            ((WebView) v).evaluateJavascript("(function(){var e=document.elementFromPoint(" + x + "," + y + ");"
-                    + "if(!e)return false;if(/^(IFRAME|INS|VIDEO|IMG|CANVAS)$/.test(e.tagName))return true;"
-                    + "return ![].some.call(e.childNodes,function(n){return n.nodeType===3&&n.textContent.trim();});})()",
+            ((WebView) v).evaluateJavascript(scripts.adAt + "(" + x + "," + y + ")",
                     r -> {
                         if ("true".equals(r)) startPickerAt(touchX, touchY);
                     });
@@ -3205,7 +3080,7 @@ public class MainActivity extends Activity {
         add(page, "หน้าแรก", () -> web.loadUrl(HOME));
 
         Menu ads = m.addSubMenu("โฆษณา / บล็อก ›");
-        add(ads, "เอาสิ่งที่บังจอออก", () -> web.evaluateJavascript(UNCOVER_ALL,
+        add(ads, "เอาสิ่งที่บังจอออก", () -> web.evaluateJavascript(scripts.uncoverAll,
                 n -> toast("0".equals(n) ? "ไม่เจออะไรบังจอ" : "เอาออกแล้ว " + n + " ชิ้น")));
         add(ads, "แตะเลือกโฆษณาที่จะซ่อน", this::startPicker);
         int hidden = hiddenFor(web.getUrl()).length();
@@ -3414,34 +3289,10 @@ public class MainActivity extends Activity {
 
     // ---- tap-to-hide element picker (like uBlock's element picker) ----
 
-    // Taps are swallowed while picking so ads can't open anything; the red box shows what will be hidden.
-    private static final String PICKER_JS = "(function(){if(window.__sbP)return;var P=window.__sbP={el:null};"
-            + "var b=document.createElement('div');b.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;"
-            + "border:3px solid #d93025;background:rgba(217,48,37,.25);display:none;box-sizing:border-box';"
-            + "document.documentElement.appendChild(b);"
-            + "P.show=function(){if(!P.el)return;var r=P.el.getBoundingClientRect();b.style.display='block';"
-            + "b.style.left=r.left+'px';b.style.top=r.top+'px';b.style.width=r.width+'px';b.style.height=r.height+'px';};"
-            + "var ev=['click','mousedown','mouseup','pointerup','touchend','auxclick','contextmenu'];"
-            + "P.h=function(e){e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();"
-            + "if(e.type!=='click')return;var el=document.elementFromPoint(e.clientX,e.clientY);if(el&&el!==b){P.el=el;P.show();}};"
-            + "ev.forEach(function(n){window.addEventListener(n,P.h,true);});window.addEventListener('scroll',P.show,true);"
-            + "P.stop=function(){ev.forEach(function(n){window.removeEventListener(n,P.h,true);});"
-            + "window.removeEventListener('scroll',P.show,true);b.remove();delete window.__sbP;};"
-            + "P.pick=function(x,y){var el=document.elementFromPoint(x,y);if(el&&el!==b){P.el=el;P.show();}};"
-            + "P.grow=function(){var q=P.el&&P.el.parentElement;if(q&&q!==document.body&&q!==document.documentElement){P.el=q;P.show();}};"
-            + "function seg(e){if(e.id&&!/\\d{3,}/.test(e.id))return '#'+CSS.escape(e.id);var s=e.tagName.toLowerCase();"
-            + "var c=[].slice.call(e.classList).filter(function(x){return !/\\d{3,}/.test(x);}).slice(0,3);"
-            + "if(c.length)s+='.'+c.map(function(x){return CSS.escape(x);}).join('.');var p=e.parentElement;"
-            + "if(p){var same=[].filter.call(p.children,function(x){return x.tagName===e.tagName;});"
-            + "if(same.length>1)s+=':nth-of-type('+(same.indexOf(e)+1)+')';}return s;}"
-            + "P.sel=function(){var e=P.el,parts=[];if(!e)return '';while(e&&e!==document.body&&e!==document.documentElement){"
-            + "var s=seg(e);parts.unshift(s);if(s[0]==='#')return parts.join(' > ');e=e.parentElement;}"
-            + "return 'body > '+parts.join(' > ');};})()";
-
     private void startPicker() {
         if (pickerBar != null || web.getUrl() == null || !isWeb(Uri.parse(web.getUrl()))) return;
         WebView target = web;
-        target.evaluateJavascript(PICKER_JS, null);
+        target.evaluateJavascript(scripts.picker, null);
         float d = getResources().getDisplayMetrics().density;
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
@@ -3557,14 +3408,12 @@ public class MainActivity extends Activity {
         appliedCss.put(view, done);
         if (!docStart) view.evaluateJavascript(cleanScript, null); // where it can't go in at document start
         tellBlocked(view);
-        view.evaluateJavascript("(function(c){var s=document.getElementById('__sbHide');if(!s){s=document.createElement('style');"
-                + "s.id='__sbHide';(document.head||document.documentElement).appendChild(s);}if(s.textContent!==c)s.textContent=c;})("
-                + JSONObject.quote(css) + ")", null);
+        view.evaluateJavascript(scripts.hideStyle + "(" + JSONObject.quote(css) + ")", null);
     }
 
     // The user's block list is private, so it never goes into pages whole. A page only hears which of its own
     // requests hit the list (it can tell that already from the empty answers it got) plus any hosts in more,
-    // and its cleaner hides their boxes (see AD_CLEAN).
+    // and its cleaner hides their boxes (see ad_clean.js).
     private void tellBlocked(WebView view, String... more) {
         JSONArray hosts = new JSONArray();
         Map<String, Integer> seen = requested.get(view);

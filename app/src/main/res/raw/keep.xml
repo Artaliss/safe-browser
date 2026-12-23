@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resource shrinking keeps what code reaches through R.raw anyway. This also keeps every raw file in case
+     one is ever read by name. The build reads this file and leaves it out of the APK. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/*" />
