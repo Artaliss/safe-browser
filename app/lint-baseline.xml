@@ -2,80 +2,80 @@
 <issues format="6" by="lint 8.5.2" type="baseline" client="gradle" dependencies="false" name="AGP (8.5.2)" variant="all" version="8.5.2">
 
     <issue
+        id="ApplySharedPref"
+        message="Consider using `apply()` instead; `commit` writes its data to persistent storage immediately, whereas `apply` will handle it in the background"
+        errorLine1="            tabPrefs.edit().putString(&quot;tabs&quot;, prefs.getString(&quot;tabs&quot;, &quot;[]&quot;)).putInt(&quot;tab&quot;, prefs.getInt(&quot;tab&quot;, 0)).commit();"
+        errorLine2="                                                                                                                   ~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/MainActivity.java"
+            line="432"
+            column="116"/>
+    </issue>
+
+    <issue
         id="DefaultLocale"
         message="Implicitly using the default locale is a common source of bugs: Use `toUpperCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="                t.setText(host == null || host.isEmpty() ? &quot;?&quot; : host.replaceFirst(&quot;^www\\.&quot;, &quot;&quot;).substring(0, 1).toUpperCase());"
-        errorLine2="                                                                                                                  ~~~~~~~~~~~">
+        errorLine1="            t.setText(name.isEmpty() ? &quot;?&quot; : name.substring(0, 1).toUpperCase());"
+        errorLine2="                                                                  ~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1027"
-            column="115"/>
+            line="1557"
+            column="67"/>
     </issue>
 
     <issue
         id="DefaultLocale"
         message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="                if (host != null) requested.computeIfAbsent(view, k -> new ConcurrentHashMap&lt;>()).merge(host.toLowerCase(), 1, Integer::sum);"
-        errorLine2="                                                                                                             ~~~~~~~~~~~">
+        errorLine1="                if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);"
+        errorLine2="                                                  ~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1471"
-            column="110"/>
+            line="2212"
+            column="51"/>
     </issue>
 
     <issue
         id="DefaultLocale"
         message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="        boolean apk = name.toLowerCase().endsWith(&quot;.apk&quot;) || &quot;application/vnd.android.package-archive&quot;.equals(mime);"
-        errorLine2="                           ~~~~~~~~~~~">
+        errorLine1="        Integer n = seen == null ? null : seen.get(host.toLowerCase());"
+        errorLine2="                                                        ~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1790"
-            column="28"/>
+            line="3735"
+            column="57"/>
     </issue>
 
     <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="        userBlocked.add(host.toLowerCase());"
-        errorLine2="                             ~~~~~~~~~~~">
+        id="RequiresFeature"
+        message="`addDocumentStartJavaScript` should only be called if the feature `DOCUMENT_START_SCRIPT` is present; to check call `androidx.webkit.WebViewFeature#isFeatureSupported`"
+        errorLine1="        if (docStart) WebViewCompat.addDocumentStartJavaScript(w, startScript, Collections.singleton(&quot;*&quot;));"
+        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2365"
-            column="30"/>
+            line="2109"
+            column="23"/>
     </issue>
 
     <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="        for (String h = host.toLowerCase(); ; h = h.substring(h.indexOf(&apos;.&apos;) + 1)) {"
-        errorLine2="                             ~~~~~~~~~~~">
+        id="RestrictedApi"
+        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="        docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);"
+        errorLine2="                                                                    ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2840"
-            column="30"/>
+            line="426"
+            column="69"/>
     </issue>
 
     <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="        String[] p = host.toLowerCase().split(&quot;\\.&quot;);"
-        errorLine2="                          ~~~~~~~~~~~">
+        id="RestrictedApi"
+        message="WebViewCompat.addDocumentStartJavaScript can only be called from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="        if (docStart) WebViewCompat.addDocumentStartJavaScript(w, startScript, Collections.singleton(&quot;*&quot;));"
+        errorLine2="                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2856"
-            column="27"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="        if (n &lt; 2) return host.toLowerCase();"
-        errorLine2="                               ~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2858"
-            column="32"/>
+            line="2109"
+            column="37"/>
     </issue>
 
     <issue
@@ -85,19 +85,30 @@
         errorLine2="                                                             ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1394"
+            line="2339"
             column="62"/>
     </issue>
 
     <issue
         id="RestrictedApi"
         message="WebViewCompat.addDocumentStartJavaScript can only be called from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
-        errorLine1="            WebViewCompat.addDocumentStartJavaScript(w, adClean(), Collections.singleton(&quot;*&quot;));"
+        errorLine1="            WebViewCompat.addDocumentStartJavaScript(w, FINGER_START, Collections.singleton(&quot;*&quot;));"
         errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1395"
+            line="2340"
             column="27"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="WebViewFeature.DOCUMENT_START_SCRIPT can only be accessed from within the same library group (referenced groupId=`androidx.webkit` from groupId=`SafeBrowser`)"
+        errorLine1="        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;"
+        errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/MainActivity.java"
+            line="2631"
+            column="63"/>
     </issue>
 
     <issue
@@ -107,8 +118,19 @@
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1397"
+            line="2111"
             column="9"/>
+    </issue>
+
+    <issue
+        id="NotifyDataSetChanged"
+        message="It will always be more efficient to use more specific change events if you can. Rely on `notifyDataSetChanged` as a last resort."
+        errorLine1="                    notifyDataSetChanged(); // a day heading may go with the card"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/com/safebrowser/MainActivity.java"
+            line="3872"
+            column="21"/>
     </issue>
 
     <issue
@@ -195,7 +217,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2145"
+            line="3197"
             column="18"/>
     </issue>
 
@@ -206,7 +228,7 @@
         errorLine2="        ^">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1559"
+            line="2341"
             column="9"/>
     </issue>
 
@@ -217,7 +239,7 @@
         errorLine2="                             ^">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1559"
+            line="2341"
             column="30"/>
     </issue>
 
@@ -228,7 +250,7 @@
         errorLine2="                       ~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2194"
+            line="3246"
             column="24"/>
     </issue>
 
@@ -290,23 +312,23 @@
     <issue
         id="SetTextI18n"
         message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="            more.setText(&quot;+&quot; + (ts.size() - 3));"
-        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="                more.setText(&quot;+&quot; + (ts.size() - 3));"
+        errorLine2="                             ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="1192"
-            column="26"/>
+            line="1843"
+            column="30"/>
     </issue>
 
     <issue
         id="SetTextI18n"
         message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
-        errorLine1="            sub.setText((t == 0 ? &quot;&quot; : timeFmt.format(new java.util.Date(t)) + &quot;  ·  &quot;) + (host == null ? url : host));"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        errorLine1="                ((TextView) card.getChildAt(1)).setText((v.time == 0 ? &quot;&quot; : timeFmt.format(new java.util.Date(v.time)) + &quot;  ·  &quot;) + (host == null ? v.url : host));"
+        errorLine2="                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="2673"
-            column="25"/>
+            line="3897"
+            column="57"/>
     </issue>
 
     <issue
