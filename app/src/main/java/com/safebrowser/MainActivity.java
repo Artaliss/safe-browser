@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
     Scripts scripts; // what the app puts into pages, from res/raw
     String startScript, cleanScript; // see onCreate
     ValueCallback<Uri[]> fileCallback;
+    boolean stopped; // between onStop and onStart
     private static final int THUMB_CACHE_BYTES = 10 << 20; // tab snapshots kept on disk
     private static final int MAX_SAVED_PAGE = 100_000; // bytes of tab history kept for Android (see onSaveInstanceState)
 
@@ -174,6 +175,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        stopped = false;
         if (web == null) return;
         web.resumeTimers(); // onStop paused JavaScript timers in every WebView of the app, not just this one
         web.onResume();
@@ -202,7 +204,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (web != null) {
+        stopped = true;
+        if (web != null && !isInPictureInPictureMode()) { // a video in picture-in-picture plays on (see onPictureInPictureModeChanged)
             web.onPause();
             web.pauseTimers(); // for every WebView in the app
         }
@@ -272,6 +275,25 @@ public class MainActivity extends Activity {
         if (req == REQ_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             fileCallback = null;
+        }
+    }
+
+    // Going home or to another app. A fullscreen video that plays goes on in picture-in-picture.
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        full.leaving();
+    }
+
+    // Closing the picture-in-picture window stops the app. onStop left the page running for the window, so it
+    // pauses here instead.
+    @Override
+    public void onPictureInPictureModeChanged(boolean pip, Configuration c) {
+        super.onPictureInPictureModeChanged(pip, c);
+        full.pipChanged(pip);
+        if (!pip && stopped && web != null) {
+            web.onPause();
+            web.pauseTimers();
         }
     }
 

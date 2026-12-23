@@ -21,6 +21,7 @@ final class Scripts {
     final String picker; // the tap-to-hide element picker
     final String adAt; // a function of (x, y): is what a long-press found worth hiding?
     final String hideStyle; // a function of the hide rules' CSS
+    final String videoState; // asked while a video is fullscreen (see Fullscreen.watchVideo)
 
     private static Scripts loaded;
 
@@ -41,6 +42,7 @@ final class Scripts {
         picker = read(r, R.raw.picker);
         adAt = read(r, R.raw.ad_at);
         hideStyle = read(r, R.raw.hide_style);
+        videoState = read(r, R.raw.video_state);
     }
 
     private static String read(Resources r, int id) {
