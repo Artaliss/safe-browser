@@ -7,9 +7,11 @@ and the work starts in `onCreate`.
 
 `MainActivity` holds what every part shares: the prefs, the tab on screen (`cur`) and its WebView (`web`),
 the main views, the page scripts and the main-thread `Handler ui`. It also keeps Android's callbacks
-(`onCreate` through `onDestroy`, `onTrimMemory`, `onSaveInstanceState`, `onBackPressed`,
-`onActivityResult`, `onCreateContextMenu`, `dispatchTouchEvent`), because Android calls them on the
-activity. Each callback passes the work to the parts. A few small helpers stay there too: `onUi`, `toast`,
+(`onCreate` through `onDestroy`, `onTrimMemory`, `onSaveInstanceState`, `onActivityResult`,
+`onCreateContextMenu`, `dispatchTouchEvent`, `onUserLeaveHint`, `onPictureInPictureModeChanged`), because
+Android calls them on the activity. Back goes to `back()`: Android 13 and later call it through an
+`OnBackInvokedCallback` that `onCreate` registers, and older versions through `onBackPressed`. A new screen
+that back should close adds its line to `back()`, in the order the screens stack. Each callback passes the work to the parts. A few small helpers stay there too: `onUi`, `toast`,
 `blocked`, `hideKeyboard`, `box`, `load` and `save`.
 
 Any part that posts delayed work posts it to `act.ui`, because `onDestroy` empties that handler.
@@ -56,7 +58,12 @@ Screens and dialogs
 - `FindBar`: find in page.
 - `Downloads`: the question before a download starts.
 - `ImageSearch` with `CropView`: search by image with Lens or Bing.
-- `Fullscreen`: fullscreen video and its search-by-frame button.
+- `Fullscreen`: fullscreen video and its search-by-frame button. A wide video turns the screen to landscape,
+  and going home while it plays enters picture-in-picture. `VideoShape` reads what `video_state.js` says
+  about the video.
+- `SystemBars`: pads the content view clear of the status bar, the navigation bar, the display cutout and
+  the keyboard, since the window reaches under them from Android 15 on, and hides the bars for fullscreen
+  video. A screen added to `android.R.id.content` gets the padding too.
 
 Updates
 
@@ -87,7 +94,7 @@ strings to its own section. That keeps changes made in parallel on separate line
 ## Tests
 
 `app/src/test` runs on the JVM with no Android: host matching and the Public Suffix List, `Urls`,
-`RedirectRules`, `SavedTabs`, `History`, `HideRules` and the scripts' comment stripping.
+`RedirectRules`, `SavedTabs`, `History`, `HideRules`, `VideoShape` and the scripts' comment stripping.
 `unitTests.returnDefaultValues` is off, so a test that reaches an Android stub fails instead of getting
 zeros back. Logic that should be tested belongs in one of these plain classes, not in a part that
 needs `act`.

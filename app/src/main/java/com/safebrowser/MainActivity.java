@@ -1,11 +1,13 @@
 package com.safebrowser;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,6 +25,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.webkit.WebViewFeature;
@@ -67,6 +70,7 @@ public class MainActivity extends Activity {
     Scripts scripts; // what the app puts into pages, from res/raw
     String startScript, cleanScript; // see onCreate
     ValueCallback<Uri[]> fileCallback;
+    boolean stopped; // between onStop and onStart
     private static final int THUMB_CACHE_BYTES = 10 << 20; // tab snapshots kept on disk
     private static final int MAX_SAVED_PAGE = 100_000; // bytes of tab history kept for Android (see onSaveInstanceState)
 
@@ -92,6 +96,7 @@ public class MainActivity extends Activity {
     final JsDialogs jsDialogs = new JsDialogs(this);
     final Menus menus = new Menus(this);
     final WebViews webs = new WebViews(this);
+    final SystemBars systemBars = new SystemBars(this);
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -102,6 +107,11 @@ public class MainActivity extends Activity {
         setTheme(dark ? R.style.Dark : R.style.Light);
         super.onCreate(saved);
         setContentView(R.layout.main);
+        systemBars.setup();
+        // Android 13 and later send back here; older versions call onBackPressed. The callback stays on even when
+        // back leaves the app: Android's own back would close the browser if a link from another app opened it.
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         frame = findViewById(R.id.frame);
         pull = findViewById(R.id.pull);
         // pull only when the finger went down with the page already at the very top (pullOk is set per touch)
@@ -165,6 +175,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        stopped = false;
         if (web == null) return;
         web.resumeTimers(); // onStop paused JavaScript timers in every WebView of the app, not just this one
         web.onResume();
@@ -193,7 +204,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        if (web != null) {
+        stopped = true;
+        if (web != null && !isInPictureInPictureMode()) { // a video in picture-in-picture plays on (see onPictureInPictureModeChanged)
             web.onPause();
             web.pauseTimers(); // for every WebView in the app
         }
@@ -266,8 +278,35 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Going home or to another app. A fullscreen video that plays goes on in picture-in-picture.
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        full.leaving();
+    }
+
+    // Closing the picture-in-picture window stops the app. onStop left the page running for the window, so it
+    // pauses here instead.
+    @Override
+    public void onPictureInPictureModeChanged(boolean pip, Configuration c) {
+        super.onPictureInPictureModeChanged(pip, c);
+        full.pipChanged(pip);
+        if (!pip && stopped && web != null) {
+            web.onPause();
+            web.pauseTimers();
+        }
+    }
+
+    // Android 12L and older. Lint wants AndroidX's OnBackPressedDispatcher here, but Android 13 and later never
+    // call this: they use the callback onCreate registers.
+    @SuppressLint("GestureBackNavigation")
     @Override
     public void onBackPressed() {
+        back();
+    }
+
+    // Back, first match wins: the app's own screens over the page close first, then the page goes back.
+    void back() {
         if (picker.pickerBar != null) picker.stopPicker();
         else if (images.cropLayer != null) images.closeCrop();
         else if (full.customView != null) full.exitFullscreen();

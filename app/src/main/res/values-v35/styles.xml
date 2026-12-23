@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- From Android 15 the status bar and the navigation bar are see-through, over the window's light
+         background, so their icons turn dark. The dark theme keeps the light icons. -->
+    <style name="Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
