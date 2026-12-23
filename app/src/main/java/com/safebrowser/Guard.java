@@ -132,7 +132,7 @@ final class Guard {
         String site = siteOf(from.getUrl());
         if (!site.isEmpty()) p.sites.add(site);
         pending.put(v, p);
-        act.requested.put(v, new ConcurrentHashMap<>());
+        act.blocker.requested.put(v, new ConcurrentHashMap<>());
         v.setAlpha(0);
         v.setFocusable(false);
         v.setFocusableInTouchMode(false);
@@ -148,7 +148,7 @@ final class Guard {
         Uri u = Uri.parse(url);
         if ("about".equals(u.getScheme())) return true;
         String host = u.getHost();
-        Verdict hop = RedirectRules.hop(isWeb(u), act.isUserBlocked(host), act.lists.isAd(host));
+        Verdict hop = RedirectRules.hop(isWeb(u), act.blocker.isUserBlocked(host), act.blocker.lists.isAd(host));
         if (hop == Verdict.BLOCK_APP) act.blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
         else if (hop == Verdict.BLOCK_USER) act.blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
         else if (hop == Verdict.BLOCK_AD) act.blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
@@ -215,7 +215,7 @@ final class Guard {
                 .setMessage(url)
                 .setPositiveButton("ไป", (d, i) -> land(v, p))
                 .setNeutralButton("บล็อก", (d, i) -> {
-                    act.blockSite(host);
+                    act.blocker.blockSite(host);
                     drop(v);
                 })
                 .setNegativeButton("ไม่ไป", (d, i) -> drop(v))
@@ -285,7 +285,7 @@ final class Guard {
         if (p == null) return;
         if (p.dialog != null && p.dialog.isShowing()) p.dialog.dismiss();
         if (p.popup) act.progress.setVisibility(View.GONE);
-        act.requested.remove(v);
+        act.blocker.requested.remove(v);
         v.stopLoading();
         // View.post never runs on a view that is not attached, so go through the main looper
         act.ui.post(() -> {
@@ -332,7 +332,7 @@ final class Guard {
         Nav now = navOf(view, url), before = committed.put(view, now);
         if (!RedirectRules.postedAway(post, url, before, now)) return;
         String host = Uri.parse(url).getHost();
-        Verdict next = RedirectRules.afterPost(act.isUserBlocked(host), act.lists.isAd(host), act.fingers.fingerOn(tab, now.site), asking());
+        Verdict next = RedirectRules.afterPost(act.blocker.isUserBlocked(host), act.blocker.lists.isAd(host), act.fingers.fingerOn(tab, now.site), asking());
         if (next == Verdict.BLOCK_USER || next == Verdict.BLOCK_AD) { // the request itself got an empty page (shouldInterceptRequest)
             act.blocked((next == Verdict.BLOCK_USER ? "เว็บที่คุณบล็อกไว้ (" : "ลิงก์โฆษณา (") + baseDomain(host) + ")");
             undoPost(view, tab, now.index);
@@ -348,7 +348,7 @@ final class Guard {
                 .setMessage("ถ้ากำลังจ่ายเงิน ยืนยันบัตร หรือล็อกอินอยู่ กดไปต่อ ถ้าไม่ได้ตั้งใจมาที่นี่ กดไม่ไปเพื่อกลับหน้าเดิม\n\n" + url)
                 .setPositiveButton("ไปต่อ", null)
                 .setNeutralButton("บล็อก", (d, i) -> {
-                    act.blockSite(host);
+                    act.blocker.blockSite(host);
                     undoPost(view, tab, now.index);
                 })
                 .setNegativeButton("ไม่ไป", (d, i) -> undoPost(view, tab, now.index))

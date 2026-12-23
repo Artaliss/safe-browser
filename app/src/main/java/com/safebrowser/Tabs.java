@@ -104,7 +104,7 @@ final class Tabs {
     void attach(Tab t, WebView v) {
         t.view = v;
         tabOf.put(v, t);
-        act.requested.putIfAbsent(v, new ConcurrentHashMap<>()); // a popup keeps the counts hidden() started for it
+        act.blocker.requested.putIfAbsent(v, new ConcurrentHashMap<>()); // a popup keeps the counts hidden() started for it
     }
 
     // Desktop mode belongs to the tab, so each WebView it gets (after a sleep, say) is set up the same way.
@@ -120,7 +120,7 @@ final class Tabs {
         WebView v = t.view;
         if (v == null) return;
         tabOf.remove(v);
-        act.requested.remove(v);
+        act.blocker.requested.remove(v);
         t.view = null;
         t.blank = false;
         if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);

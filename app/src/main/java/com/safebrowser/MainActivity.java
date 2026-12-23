@@ -89,7 +89,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -106,7 +105,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -145,7 +143,7 @@ public class MainActivity extends Activity {
     final List<Object> selected = new ArrayList<>();
     ThumbCache thumbs; // switcher snapshots (see snapshot)
     ProgressBar progress;
-    private SharedPreferences prefs;
+    SharedPreferences prefs;
     private History history; // see history()
     // file work for snapshots and history, one job at a time in order, at background priority so it never
     // competes with scrolling; shared by every activity instance
@@ -157,11 +155,6 @@ public class MainActivity extends Activity {
     Scripts scripts; // what the app puts into pages, from res/raw
     private String startScript, cleanScript; // see onCreate
     private boolean dark;
-    final BlockList lists = new BlockList();
-    // host -> request count for the page each WebView is showing, filled from the network thread. It stays keyed
-    // by WebView: the network thread can't read tabOf, the counts belong to the page in that WebView, and a
-    // popup's counts carry over when it becomes a tab.
-    final Map<WebView, Map<String, Integer>> requested = new ConcurrentHashMap<>();
 
     private ValueCallback<Uri[]> fileCallback;
     private View customView, cropLayer, pickerBar;
@@ -172,6 +165,7 @@ public class MainActivity extends Activity {
     final TabLife life = new TabLife(this);
     final Fingers fingers = new Fingers(this);
     final Guard guard = new Guard(this);
+    final Blocker blocker = new Blocker(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
     private WebChromeClient.CustomViewCallback customCallback;
@@ -207,24 +201,10 @@ public class MainActivity extends Activity {
         findBar = findViewById(R.id.findbar);
         findText = findViewById(R.id.findtext);
         findCount = findViewById(R.id.findcount);
-        PublicSuffix.toAscii = Hosts::uts46;
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(getResources().openRawResource(R.raw.adhosts)))) {
-            for (String line; (line = r.readLine()) != null; ) if (!line.trim().isEmpty() && !line.startsWith("#")) lists.ads.add(PublicSuffix.normalize(line.trim()));
-        } catch (IOException ignored) {
-        }
-        if (Hosts.psl == null) {
-            try (InputStream in = getResources().openRawResource(R.raw.public_suffix_list)) {
-                Hosts.psl = PublicSuffix.load(in);
-            } catch (IOException ignored) {
-            }
-        }
-        migrateHosts();
-        JSONArray mine = load("blocklist");
-        for (int i = 0; i < mine.length(); i++) lists.mine.add(mine.optString(i));
-        blockInServiceWorkers(lists.ads, lists.mine);
+        blocker.loadLists();
         scripts = Scripts.load(getResources());
         docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
-        cleanScript = scripts.adClean + "(" + new JSONArray(lists.ads) + ")";
+        cleanScript = scripts.adClean + "(" + new JSONArray(blocker.lists.ads) + ")";
         startScript = cleanScript + ";" + scripts.topCheck;
         thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
         tabs.tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
@@ -511,7 +491,7 @@ public class MainActivity extends Activity {
             if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
             v.destroy();
         }
-        requested.clear();
+        blocker.requested.clear();
         super.onDestroy();
     }
 
@@ -1396,7 +1376,7 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 // redirects are only stopped for sites on the user's blacklist
-                if (isUserBlocked(to.getHost())) {
+                if (blocker.isUserBlocked(to.getHost())) {
                     blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(to.getHost()) + ")");
                     guard.appLoads.remove(view);
                     guard.leaveIfUntouched(tab);
@@ -1422,7 +1402,7 @@ public class MainActivity extends Activity {
                     // with no hop seen before it, the first page is the link itself, so it counts as the user's pick
                     if (!url.startsWith("about:") && guard.follow(view, p, url, p.hops > 0)) {
                         p.landed = url;
-                        clearRequested(view);
+                        blocker.clearRequested(view);
                     }
                     return;
                 }
@@ -1439,7 +1419,7 @@ public class MainActivity extends Activity {
                 if (guard.landing.remove(view)) view.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT); // see land()
                 if (tab != null) dialogCount.remove(tab); // a new page gets a fresh allowance of alerts
                 if (view == web && !bar.hasFocus()) bar.setText(url);
-                clearRequested(view);
+                blocker.clearRequested(view);
             }
 
             @Override
@@ -1453,19 +1433,7 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                // a form sent by POST skips shouldOverrideUrlLoading; onPageStarted checks where it went (see postedJump)
-                if (req.isForMainFrame() && "POST".equalsIgnoreCase(req.getMethod())) {
-                    guard.posted.put(view, req.getUrl().toString());
-                    guard.appLoads.remove(view); // the app never posts, so where this goes is the page's doing
-                }
-                String host = req.getUrl().getHost();
-                // Counts only into a map the main thread made (see attach). One made here could outlive the WebView,
-                // since dropView and discard may have removed its map, and destroyed it, a moment before.
-                Map<String, Integer> seen = host == null ? null : requested.get(view);
-                if (seen != null) seen.merge(host.toLowerCase(), 1, Integer::sum);
-                if (!lists.isAd(host) && !isUserBlocked(host)) return null;
-                if (!lists.isAd(host) && firstAsk(view, host)) tellBlockedSoon(view); // see tellBlocked
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                return blocker.intercept(view, req);
             }
 
             @Override
@@ -1744,12 +1712,12 @@ public class MainActivity extends Activity {
             names.add("คัดลอกลิงก์");
             acts.add(() -> copy(l));
             String host = Uri.parse(l).getHost();
-            if (host != null && !isUserBlocked(host)) {
+            if (host != null && !blocker.isUserBlocked(host)) {
                 names.add("บล็อกเว็บนี้ (" + baseDomain(host) + ")");
                 acts.add(() -> {
-                    blockSite(host);
+                    blocker.blockSite(host);
                     // hide this site's boxes already on the page; the page holds the link, so it learns nothing new
-                    tellBlocked(web, baseDomain(host));
+                    blocker.tellBlocked(web, baseDomain(host));
                 });
             }
         }
@@ -2262,29 +2230,9 @@ public class MainActivity extends Activity {
         hideKeyboard(findText);
     }
 
-    // ---- user blacklist ----
-
-    boolean isUserBlocked(String host) {
-        return lists.isMine(host);
-    }
-
-    void blockSite(String host) {
-        if (host == null) return;
-        String site = baseDomain(host);
-        lists.mine.add(site);
-        saveBlocked();
-        toast("บล็อก " + site + " แล้ว จะไม่เปิดหรือเด้งมาอีก");
-    }
-
-    private void blockHost(String host) {
-        lists.mine.add(PublicSuffix.normalize(host));
-        saveBlocked();
-        toast("บล็อก " + host + " แล้ว");
-    }
-
     // Every outside server the current page pulled from, busiest first, so ad servers can be spotted and blocked.
     private void showRequested() {
-        Map<String, Integer> counting = requested.get(web);
+        Map<String, Integer> counting = blocker.requested.get(web);
         // a copy, since the network thread keeps counting and the sort needs counts that hold still
         Map<String, Integer> seen = counting == null ? new HashMap<>() : new HashMap<>(counting);
         String site = siteOf(web.getUrl());
@@ -2294,7 +2242,7 @@ public class MainActivity extends Activity {
         String[] rows = new String[hosts.size()];
         for (int i = 0; i < rows.length; i++) {
             String h = hosts.get(i);
-            String tag = isUserBlocked(h) ? "🚫 " : lists.isAd(h) ? "🛡 " : "";
+            String tag = blocker.isUserBlocked(h) ? "🚫 " : blocker.lists.isAd(h) ? "🛡 " : "";
             rows[i] = tag + h + "  (" + seen.get(h) + ")";
         }
         AlertDialog.Builder d = new AlertDialog.Builder(this)
@@ -2303,13 +2251,13 @@ public class MainActivity extends Activity {
         if (rows.length == 0) d.setMessage("หน้านี้ไม่ได้โหลดอะไรจากเว็บอื่น");
         else d.setItems(rows, (dlg, i) -> {
             String h = hosts.get(i);
-            if (isUserBlocked(h)) {
+            if (blocker.isUserBlocked(h)) {
                 new AlertDialog.Builder(this).setTitle(h)
                         .setMessage("บล็อกอยู่ เลิกบล็อกได้ที่เมนู \"เว็บที่บล็อกไว้\"")
                         .setPositiveButton("ตกลง", null).show();
                 return;
             }
-            if (lists.isAd(h)) {
+            if (blocker.lists.isAd(h)) {
                 toast("ลิสต์ในแอปบล็อกตัวนี้อยู่แล้ว");
                 return;
             }
@@ -2318,11 +2266,11 @@ public class MainActivity extends Activity {
                     .setTitle("บล็อก " + h + "?")
                     .setMessage("บล็อกแล้วจะโหลดหน้านี้ใหม่ ถ้าหน้าเว็บพัง ให้เลิกบล็อกที่เมนู \"เว็บที่บล็อกไว้\"")
                     .setPositiveButton("บล็อกตัวนี้", (x, y) -> {
-                        blockHost(h);
+                        blocker.blockHost(h);
                         web.reload();
                     })
                     .setNeutralButton(h.equals(base) ? null : "บล็อกทั้ง " + base, h.equals(base) ? null : (x, y) -> {
-                        blockHost(base);
+                        blocker.blockHost(base);
                         web.reload();
                     })
                     .setNegativeButton("ยกเลิก", null)
@@ -2331,40 +2279,16 @@ public class MainActivity extends Activity {
         d.show();
     }
 
-    // A new page starts a new count. The map itself stays, since only the main thread may add one (see attach).
-    private void clearRequested(WebView v) {
-        Map<String, Integer> seen = requested.get(v);
-        if (seen != null) seen.clear();
-    }
-
-    private void saveBlocked() {
-        JSONArray a = new JSONArray();
-        for (String site : lists.mine) a.put(site);
-        save("blocklist", a);
-    }
-
-    // The block list and the hidden-ad rules are keyed by host and by site. Builds before the Public Suffix List
-    // saved some sites with their "www." (a block meant for abc.to was saved as www.abc.to) and kept upper case or
-    // a trailing dot. Runs again whenever the bundled list changes, since a new list can move where a site starts.
-    private void migrateHosts() {
-        String version = Hosts.psl == null ? "" : Hosts.psl.version;
-        if (version.equals(prefs.getString("pslVersion", null))) return;
-        JSONArray hosts = BlockList.migrate(load("blocklist"));
-        JSONObject bySite = HideRules.bySite(hiddenRules());
-        prefs.edit().putString("blocklist", hosts.toString()).putString("hidden", bySite.toString())
-                .putString("pslVersion", version).apply();
-    }
-
     private void showBlocked() {
-        String[] sites = lists.mine.toArray(new String[0]);
+        String[] sites = blocker.lists.mine.toArray(new String[0]);
         java.util.Arrays.sort(sites);
         AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle("เว็บที่บล็อกไว้").setNegativeButton("ปิด", null);
         if (sites.length == 0) d.setMessage("ยังไม่ได้บล็อกเว็บไหน\n\nกดค้างที่ลิงก์แล้วเลือก \"บล็อกเว็บนี้\" หรือกด \"เพิ่มเอง\"");
         else d.setItems(sites, (dlg, i) -> new AlertDialog.Builder(this)
                 .setTitle("เลิกบล็อก " + sites[i] + "?")
                 .setPositiveButton("เลิกบล็อก", (x, y) -> {
-                    lists.mine.remove(sites[i]);
-                    saveBlocked();
+                    blocker.lists.mine.remove(sites[i]);
+                    blocker.saveBlocked();
                 })
                 .setNegativeButton("ยกเลิก", null)
                 .show());
@@ -2380,7 +2304,7 @@ public class MainActivity extends Activity {
                         // a name in Thai or another script is stored as punycode (xn--...), the form pages load it by
                         String h = PublicSuffix.normalize(Uri.parse(t.contains("://") ? t : "https://" + t).getHost());
                         if (h == null || !h.contains(".") || !h.matches("[a-z0-9._-]+")) toast("ชื่อเว็บไม่ถูกต้อง");
-                        else blockSite(h);
+                        else blocker.blockSite(h);
                     })
                     .setNegativeButton("ยกเลิก", null)
                     .show();
@@ -2457,7 +2381,7 @@ public class MainActivity extends Activity {
 
     private JSONObject hiddenCache; // the "hidden" pref, parsed once
 
-    private JSONObject hiddenRules() {
+    JSONObject hiddenRules() {
         if (hiddenCache == null) {
             try {
                 hiddenCache = new JSONObject(prefs.getString("hidden", "{}"));
@@ -2508,37 +2432,8 @@ public class MainActivity extends Activity {
         if (!always && done.equals(appliedCss.get(view))) return;
         appliedCss.put(view, done);
         if (!docStart) view.evaluateJavascript(cleanScript, null); // where it can't go in at document start
-        tellBlocked(view);
+        blocker.tellBlocked(view);
         view.evaluateJavascript(scripts.hideStyle + "(" + JSONObject.quote(css) + ")", null);
-    }
-
-    // The user's block list is private, so it never goes into pages whole. A page only hears which of its own
-    // requests hit the list (it can tell that already from the empty answers it got) plus any hosts in more,
-    // and its cleaner hides their boxes (see ad_clean.js).
-    private void tellBlocked(WebView view, String... more) {
-        JSONArray hosts = new JSONArray();
-        Map<String, Integer> seen = requested.get(view);
-        if (seen != null) for (String h : seen.keySet()) if (isUserBlocked(h) && !lists.isAd(h)) hosts.put(h);
-        for (String h : more) hosts.put(h);
-        if (hosts.length() > 0) view.evaluateJavascript("window.__sbBad&&__sbBad(" + hosts + ")", null);
-    }
-
-    // network thread: the page asks for this host for the first time since it started
-    private boolean firstAsk(WebView view, String host) {
-        Map<String, Integer> seen = requested.get(view);
-        Integer n = seen == null ? null : seen.get(host.toLowerCase());
-        return n != null && n == 1;
-    }
-
-    private final Set<WebView> tellSoon = ConcurrentHashMap.newKeySet();
-
-    // network thread: a request the user's list blocked after the page loaded, like a lazy ad, reaches the page within half a second
-    private void tellBlockedSoon(WebView view) {
-        if (!tellSoon.add(view)) return;
-        ui.postDelayed(() -> {
-            tellSoon.remove(view);
-            if (tabs.tabOf.containsKey(view)) tellBlocked(view);
-        }, 500);
     }
 
     private void showHidden() {
@@ -2761,7 +2656,7 @@ public class MainActivity extends Activity {
         return -1;
     }
 
-    private JSONArray load(String key) {
+    JSONArray load(String key) {
         try {
             return new JSONArray(prefs.getString(key, "[]"));
         } catch (JSONException e) {
@@ -2769,7 +2664,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void save(String key, JSONArray a) {
+    void save(String key, JSONArray a) {
         prefs.edit().putString(key, a.toString()).apply();
     }
 
@@ -2831,19 +2726,6 @@ public class MainActivity extends Activity {
     private void hideKeyboard(View v) {
         v.clearFocus();
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0);
-    }
-
-    // A page's service worker fetches outside any WebView, where shouldInterceptRequest never sees the request.
-    // Static, so the worker client doesn't keep a finished activity alive; each new activity sets its own.
-    private static void blockInServiceWorkers(Set<String> ads, Set<String> mine) {
-        android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebResourceRequest req) {
-                String host = req.getUrl().getHost();
-                if (!Hosts.listed(host, ads) && !Hosts.listed(host, mine)) return null;
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-            }
-        });
     }
 
     void blocked(String what) {
