@@ -36,7 +36,7 @@
     <string name="remove_zone">ลากมาตรงนี้เพื่อเอาออกจากกลุ่ม</string>
 
     <!-- Tabs, groups and the tab switcher -->
-    <string name="group_dropped">รวมเป็นกลุ่มแล้ว แตะการ์ดกลุ่มเพื่อตั้งชื่อ</string>
+    <string name="group_dropped">รวมเป็นกลุ่มแล้ว</string>
     <string name="tab_count_title">แท็บ %1$s</string>
     <string name="selected_count">เลือกแล้ว %1$s</string>
     <string name="group_close">ปิดกลุ่ม</string>
@@ -51,7 +51,7 @@
     <string name="group_made">จัด %1$s แท็บเป็นกลุ่มแล้ว</string>
     <string name="group_pick_two">เลือกอย่างน้อย 2 แท็บ</string>
     <string name="close_all_confirm">ปิดทั้งหมด</string>
-    <string name="close_all_note">ปิดแล้วเปิดคืนไม่ได้</string>
+    <string name="close_all_note">ปิดแล้วกดเลิกทำได้ในไม่กี่วินาที</string>
     <string name="close_all_ask">ปิดแท็บทั้งหมด %1$s แท็บ?</string>
     <string-array name="group_colors"> <!-- in the order of Group.COLORS -->
         <item>เทา</item>
@@ -290,4 +290,19 @@
     <string name="menu_reload">โหลดใหม่</string>
     <string name="menu_stop">หยุดโหลด</string>
     <string name="menu_translate_thai">แปลเป็นไทย</string>
+    <!-- Closing tabs with undo, the recently closed list, tab search, and the snackbar (Snackbar, UndoClose, Switcher) -->
+    <string name="undo_close">เลิกทำ</string>
+    <string name="closed_tab_bar">ปิดแท็บแล้ว</string>
+    <string name="closed_tabs_bar">ปิดแล้ว %1$s แท็บ</string>
+    <string name="closed_group_bar">ปิดกลุ่ม %1$s แล้ว</string>
+    <string name="closed_all_bar">ปิดแท็บทั้งหมดแล้ว</string>
+    <string name="closed_title">แท็บที่ปิดล่าสุด</string>
+    <string name="closed_none">ยังไม่มีแท็บที่ปิดไป</string>
+    <string name="closed_clear">ล้างรายการ</string>
+    <string name="group_name_action">ตั้งชื่อ</string>
+    <string name="tab_search">ค้นหาแท็บ</string>
+    <string name="tab_search_icon" translatable="false">🔍</string>
+    <string name="tab_search_hint">ค้นหาจากชื่อหรือที่อยู่เว็บ</string>
+    <string name="tab_search_close">ปิดการค้นหาแท็บ</string>
+    <string name="tab_search_none">ไม่เจอแท็บที่ตรงกับคำค้น</string>
 </resources>

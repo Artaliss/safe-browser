@@ -8,12 +8,15 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.net.Uri;
+import android.text.Editable;
 import android.text.SpannableString;
+import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.view.HapticFeedbackConstants;
 import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -28,6 +31,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -55,6 +59,10 @@ final class Switcher {
     boolean selecting;
     final List<Object> selected = new ArrayList<>();
     ThumbCache thumbs; // switcher snapshots (see snapshot)
+    private EditText tabSearch;
+    private Button searchButton;
+    private TextView searchNone;
+    private String[] words = TabFilter.NONE; // what the search field asks for; none shows every card
 
     private void confirmCloseAll() {
         new AlertDialog.Builder(act)
@@ -159,11 +167,13 @@ final class Switcher {
             if (selecting) Menus.add(p.getMenu(), act.getString(R.string.select_cancel), () -> setSelecting(false));
             else Menus.add(p.getMenu(), act.getString(R.string.select_title), () -> {
                 setSelecting(true);
-                act.toast(R.string.select_hint);
+                act.snack.show(act.getString(R.string.select_hint));
             });
+            Menus.add(p.getMenu(), act.getString(R.string.closed_title), act.closed::showList);
             Menus.add(p.getMenu(), act.getString(R.string.close_all), this::confirmCloseAll);
             p.show();
         });
+        setupSearch();
 
         groupOverlay.setOnClickListener(v -> closeGroupSheet());
         act.findViewById(R.id.groupsheet).setBackground(act.box(act.dark ? 0xFF202124 : 0xFFFFFFFF, 0, 0, 16));
@@ -203,6 +213,77 @@ final class Switcher {
         act.findViewById(R.id.groupbarnew).setOnClickListener(v -> act.tabs.newTab(HOME, act.tabs.groupOf(act.cur), true));
     }
 
+    // The search field in the switcher's top row, in place of the title while it is open. Each letter typed
+    // narrows the grid; cards that drop out are never bound, so their snapshots aren't read.
+    private void setupSearch() {
+        tabSearch = act.findViewById(R.id.tabsearch);
+        searchButton = act.findViewById(R.id.tabsearchbutton);
+        searchNone = act.findViewById(R.id.tabsearchnone);
+        searchButton.setOnClickListener(v -> {
+            if (tabSearch.getVisibility() == View.VISIBLE) stopSearch();
+            else {
+                tabSearch.setVisibility(View.VISIBLE);
+                switcherTitle.setVisibility(View.GONE);
+                searchButton.setText("✕");
+                searchButton.setContentDescription(act.getString(R.string.tab_search_close));
+                tabSearch.requestFocus();
+                ((InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(tabSearch, 0);
+            }
+        });
+        tabSearch.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence c, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence c, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable e) {
+                String[] now = TabFilter.words(e.toString());
+                if (Arrays.equals(now, words)) return;
+                words = now;
+                refreshCards();
+                tabGrid.scrollToPosition(0);
+            }
+        });
+        tabSearch.setOnEditorActionListener((v, id, ev) -> {
+            if (id != EditorInfo.IME_ACTION_SEARCH) return false;
+            act.hideKeyboard(tabSearch);
+            return true;
+        });
+    }
+
+    private boolean searching() {
+        return words.length > 0;
+    }
+
+    private void stopSearch() {
+        if (tabSearch.getVisibility() != View.VISIBLE) return;
+        tabSearch.setText(""); // refreshes the grid through the watcher
+        act.hideKeyboard(tabSearch);
+        tabSearch.setVisibility(View.GONE);
+        switcherTitle.setVisibility(View.VISIBLE);
+        searchButton.setText(R.string.tab_search_icon);
+        searchButton.setContentDescription(act.getString(R.string.tab_search));
+        searchNone.setVisibility(View.GONE);
+    }
+
+    // What the grid shows while searching: groups whose name matches, and each other tab whose title or address
+    // matches, taken out of its group so it is one tap away.
+    private List<Object> found() {
+        List<Object> out = new ArrayList<>();
+        for (Object e : act.tabs.entries) {
+            if (e instanceof Group && TabFilter.matches(words, ((Group) e).name, "")) {
+                out.add(e);
+                continue;
+            }
+            for (Tab t : Tabs.tabsOf(e)) if (TabFilter.matches(words, Tabs.pageTitle(t), act.tabs.urlOf(t))) out.add(t);
+        }
+        return out;
+    }
+
     // Chrome-style grid of tab and group cards
     private void showTabs() {
         if (act.cur != null) snapshot(act.cur); // before the switcher covers the page
@@ -216,6 +297,7 @@ final class Switcher {
 
     void hideSwitcher() {
         dropGroupSheet();
+        stopSearch();
         selecting = false;
         selected.clear();
         panel.setVisibility(View.GONE);
@@ -223,6 +305,7 @@ final class Switcher {
     }
 
     void setSelecting(boolean on) {
+        if (on) stopSearch(); // picking works on whole cards, and a search splits groups up
         selecting = on;
         selected.clear();
         updateTabUi();
@@ -257,6 +340,7 @@ final class Switcher {
         selected.retainAll(act.tabs.entries);
         switcherTitle.setText(selecting ? act.getString(R.string.selected_count, String.valueOf(selected.size())) : act.getString(R.string.tab_count_title, String.valueOf(total)));
         groupSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        searchButton.setVisibility(selecting ? View.GONE : View.VISIBLE);
         if (openGroup != null && !act.tabs.entries.contains(openGroup)) dropGroupSheet();
         if (openGroup != null) {
             groupName.setHint(act.getString(R.string.group_tab_count, String.valueOf(openGroup.tabs.size())));
@@ -265,11 +349,16 @@ final class Switcher {
         refreshCards();
         act.strip.refreshStrip();
         if (act.cur != act.bars.barsTab) act.bars.showBarsFor(act.cur);
+        act.tabs.saveSoon(); // every change to the tabs comes through here
     }
 
     // updates the cards on screen whose tab or group changed, e.g. once a snapshot is ready
     void refreshCards() {
-        if (panel.getVisibility() == View.VISIBLE && tabGrid.getAdapter() != null) ((CardAdapter) tabGrid.getAdapter()).refresh();
+        if (panel.getVisibility() == View.VISIBLE && tabGrid.getAdapter() != null) {
+            CardAdapter a = (CardAdapter) tabGrid.getAdapter();
+            a.refresh();
+            searchNone.setVisibility(searching() && a.shown.isEmpty() ? View.VISIBLE : View.GONE);
+        }
         if (openGroup != null && groupGrid.getAdapter() != null) ((CardAdapter) groupGrid.getAdapter()).refresh();
     }
 
@@ -350,9 +439,16 @@ final class Switcher {
         List<Tab> ts = Tabs.tabsOf(entry);
         k.append(picking).append(picking && selected.contains(entry)).append(ts.contains(act.cur));
         if (entry instanceof Group) k.append(((Group) entry).color).append('|').append(act.tabs.groupTitle((Group) entry)).append('|').append(ts.size());
-        else k.append('|').append(act.tabs.titleOf((Tab) entry));
+        else k.append(dotOf((Tab) entry, inSheet)).append('|').append(act.tabs.titleOf((Tab) entry));
         for (int i = 0; i < Math.min(4, ts.size()); i++) k.append('|').append(thumbs.version(ts.get(i).id)).append(siteName(ts.get(i)));
         return k.toString();
+    }
+
+    // A search shows tabs out of their groups; each keeps its group's colour as a dot. 0 for no dot.
+    private int dotOf(Tab t, boolean inSheet) {
+        if (inSheet || !searching()) return 0;
+        Group g = act.tabs.groupOf(t);
+        return g == null ? 0 : g.color;
     }
 
     // One card. Its views and drawables are found and made once, when RecyclerView creates the holder.
@@ -410,7 +506,9 @@ final class Switcher {
             List<Tab> ts = Tabs.tabsOf(entry);
             boolean picking = selecting && !inSheet;
             boolean picked = selected.contains(entry);
-            dot.setVisibility(isGroup ? View.VISIBLE : View.GONE);
+            int tabDot = isGroup ? 0 : dotOf((Tab) entry, inSheet);
+            dot.setVisibility(isGroup || tabDot != 0 ? View.VISIBLE : View.GONE);
+            if (tabDot != 0) dotBack.setColor(tabDot);
             thumb.setVisibility(isGroup ? View.GONE : View.VISIBLE);
             mosaic.setVisibility(isGroup ? View.VISIBLE : View.GONE);
             if (isGroup) {
@@ -465,7 +563,8 @@ final class Switcher {
         private void take() {
             shown.clear();
             keys.clear();
-            shown.addAll(items);
+            if (!inSheet && searching()) shown.addAll(found());
+            else shown.addAll(items);
             for (Object e : shown) keys.add(cardKey(e, inSheet));
         }
 
@@ -554,12 +653,13 @@ final class Switcher {
         @Override
         public int getMovementFlags(RecyclerView rv, RecyclerView.ViewHolder vh) {
             if (selecting && !inSheet) return 0;
-            // a group card doesn't swipe away: one stray swipe would close every tab in it, with no undo
+            // a group card doesn't swipe away: one stray swipe would close every tab in it
             int pos = vh.getBindingAdapterPosition();
-            List<?> items = ((CardAdapter) rv.getAdapter()).items;
-            boolean group = pos >= 0 && pos < items.size() && items.get(pos) instanceof Group;
-            return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT,
-                    group ? 0 : ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
+            List<Object> shown = ((CardAdapter) rv.getAdapter()).shown;
+            boolean group = pos >= 0 && pos < shown.size() && shown.get(pos) instanceof Group;
+            // search results aren't the list's order, so they don't drag
+            int drag = !inSheet && searching() ? 0 : ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT;
+            return makeMovementFlags(drag, group ? 0 : ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
         }
 
         @Override
@@ -681,9 +781,16 @@ final class Switcher {
             }
             int to = hover == null ? -1 : rv.getChildAdapterPosition(hover);
             if (to >= 0 && to != from && to < shown.size()) {
+                Tab first = Tabs.tabsOf(shown.get(from)).get(0);
                 act.tabs.mergeEntries(shown.get(from), shown.get(to));
-                act.toast(R.string.group_dropped);
-            }
+                Group g = act.tabs.groupOf(first);
+                act.snack.show(act.getString(R.string.group_dropped), act.getString(R.string.group_name_action), () -> {
+                    if (g == null || !act.tabs.entries.contains(g) || panel.getVisibility() != View.VISIBLE) return;
+                    openGroupSheet(g);
+                    groupName.requestFocus();
+                    ((InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(groupName, 0);
+                });
+            } else act.tabs.saveSoon(); // the drag may have moved the card
         }
     }
 }

@@ -26,6 +26,7 @@ final class Tab {
     boolean desktop; // desktop mode; every WebView the tab gets is set up for it (see Tabs.applyDesktop)
     boolean asking; // restTabs asked the page whether sleep would lose anything, and the answer isn't back
     boolean idle; // the page answered that nothing would be lost, so restTabs puts the tab to sleep
+    long openerId; // id of the tab whose link opened this one, or 0; new tabs from that tab go after it (see TabOrder)
 
     Tab(String url, String title) {
         this.url = url;

@@ -278,8 +278,7 @@ final class Guard {
         committed.put(w, navOf(w, url));
         boolean open = opener != null && act.tabs.allTabs().contains(opener);
         Group g = open ? act.tabs.groupOf(opener) : null;
-        if (g != null) g.tabs.add(t);
-        else act.tabs.entries.add(t);
+        act.tabs.place(t, g, open ? opener : null);
         if (open) act.tabs.openedFrom.put(t, opener);
         untouched.add(t);
         act.tabs.select(t);
@@ -309,7 +308,7 @@ final class Guard {
         if (tab == null || !untouched.remove(tab)) return;
         act.ui.post(() -> {
             if (!act.tabs.allTabs().contains(tab)) return;
-            act.tabs.closeToOpener(tab);
+            act.tabs.closeToOpener(tab, false);
         });
     }
 

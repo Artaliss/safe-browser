@@ -30,16 +30,34 @@ final class Tabs {
     SharedPreferences tabPrefs;
     private String savedTabs; // the tab list as last written, so an unchanged list isn't written again
     private int savedTab = -1;
+    private String savedClosed; // the same for the recently closed list (see UndoClose)
     final Map<Tab, Tab> openedFrom = new HashMap<>(); // tab opened by a link -> the tab with that link
+    private static final long SAVE_MS = 1000;
+    private final Runnable saveLater = this::saveTabs;
+    private boolean saveQueued;
 
-    // Writes the open tabs, unless they are exactly what was written last time.
+    // Writes the open tabs and the recently closed list, unless they are exactly what was written last time.
     void saveTabs() {
+        act.ui.removeCallbacks(saveLater);
+        saveQueued = false;
         String tabs = SavedTabs.write(entries, this::urlOf, Tabs::pageTitle);
+        String closed = act.closed.list.write();
         int at = allTabs().indexOf(act.cur);
-        if (tabs.equals(savedTabs) && at == savedTab) return;
-        tabPrefs.edit().putString("tabs", tabs).putInt("tab", at).apply();
+        if (tabs.equals(savedTabs) && at == savedTab && closed.equals(savedClosed)) return;
+        // apply() writes the file on a thread of its own
+        tabPrefs.edit().putString("tabs", tabs).putInt("tab", at).putString("closed", closed).apply();
         savedTabs = tabs;
         savedTab = at;
+        savedClosed = closed;
+    }
+
+    // Saves a moment after the tabs change (a tab opens, closes, moves, joins a group, or its page finishes
+    // loading), so a crash or Android ending the app loses at most that moment. Changes that come together are
+    // written once.
+    void saveSoon() {
+        if (saveQueued) return;
+        saveQueued = true;
+        act.ui.postDelayed(saveLater, SAVE_MS);
     }
 
     List<Tab> allTabs() {
@@ -94,6 +112,8 @@ final class Tabs {
     void restoreTabs() {
         savedTabs = tabPrefs.getString("tabs", "[]");
         savedTab = tabPrefs.getInt("tab", 0);
+        savedClosed = tabPrefs.getString("closed", "[]");
+        act.closed.load(savedClosed);
         entries.addAll(SavedTabs.read(savedTabs));
         List<Tab> all = allTabs();
         if (all.isEmpty()) newTab(HOME);
@@ -130,10 +150,14 @@ final class Tabs {
     }
 
     Tab newTab(String url, Group group, boolean focus) {
+        return newTab(url, group, focus, null);
+    }
+
+    // opener: the tab whose link this is, or null (see place)
+    Tab newTab(String url, Group group, boolean focus, Tab opener) {
         Tab t = new Tab(url, "");
         if (focus) attach(t, act.webs.createWebView());
-        if (group != null && entries.contains(group)) group.tabs.add(t);
-        else entries.add(t);
+        place(t, group, opener);
         if (focus) select(t);
         else {
             // Out of sight it waits asleep for a loading slot. A burst of links opened in the background would
@@ -145,6 +169,18 @@ final class Tabs {
         }
         act.guard.appLoad(t.view, url);
         return t;
+    }
+
+    // Adds a new tab to the group, or as a lone tab when the group is null or closed. A tab a link opened goes
+    // right after the tab with the link and the tabs that one opened before (see TabOrder); any other goes last.
+    void place(Tab t, Group group, Tab opener) {
+        if (group != null && !entries.contains(group)) group = null;
+        List<?> list = group != null ? group.tabs : entries;
+        boolean open = opener != null && allTabs().contains(opener);
+        if (open) t.openerId = opener.id;
+        int at = open ? TabOrder.insertAt(list, opener) : list.size();
+        if (group != null) group.tabs.add(at, t);
+        else entries.add(at, t);
     }
 
     void select(Tab t) {
@@ -172,11 +208,14 @@ final class Tabs {
         act.switcher.updateTabUi();
     }
 
+    // The user closed it: the bar offers to undo that (see UndoClose).
     void closeTab(Tab t) {
+        act.closed.remember(t);
         closeTab(t, true);
+        act.closed.offerUndo();
     }
 
-    // refresh false leaves updateTabUi to the caller, for closing many tabs at once
+    // Closes without an undo. refresh false leaves updateTabUi to the caller, for closing many tabs at once.
     void closeTab(Tab t, boolean refresh) {
         List<Tab> order = allTabs();
         int at = order.indexOf(t);
@@ -186,7 +225,7 @@ final class Tabs {
             g.tabs.remove(t);
             if (g.tabs.isEmpty()) entries.remove(g);
         } else entries.remove(t);
-        act.switcher.thumbs.remove(t.id);
+        if (!act.closed.holds(t)) act.switcher.thumbs.remove(t.id); // an undo shows the snapshot again
         act.images.lensExact.remove(t);
         openedFrom.remove(t);
         openedFrom.values().removeIf(o -> o == t); // tabs it opened become kept tabs, since back can't return to it
@@ -201,7 +240,7 @@ final class Tabs {
             act.cur = null;
             act.web = null;
         }
-        if (entries.isEmpty()) newTab(HOME);
+        if (entries.isEmpty()) act.closed.spare = newTab(HOME);
         else if (act.cur == null) {
             // Chrome stays inside the group when it can
             if (g != null && !g.tabs.isEmpty()) select(g.tabs.get(Math.min(inGroup, g.tabs.size() - 1)));
@@ -212,7 +251,9 @@ final class Tabs {
         } else if (refresh) act.switcher.updateTabUi();
     }
 
+    // A tab or a whole group, closed by the user, with an undo.
     void closeEntry(Object entry) {
+        act.closed.remember(entry);
         act.switcher.selected.remove(entry);
         List<Tab> gone = new ArrayList<>(tabsOf(entry));
         if (gone.contains(act.cur)) {
@@ -221,16 +262,18 @@ final class Tabs {
             int first = order.indexOf(gone.get(0)), last = order.indexOf(gone.get(gone.size() - 1));
             if (last + 1 < order.size()) select(order.get(last + 1));
             else if (first > 0) select(order.get(first - 1));
-            else newTab(HOME);
+            else act.closed.spare = newTab(HOME);
         }
         for (Tab t : gone) closeTab(t, false);
         act.switcher.updateTabUi();
+        act.closed.offerUndo();
     }
 
+    // With an undo too; the snapshots stay for it.
     void closeAllTabs() {
+        act.closed.rememberAll();
         for (Tab t : allTabs()) dropView(t);
         entries.clear();
-        act.switcher.thumbs.clear();
         act.switcher.selected.clear();
         openedFrom.clear();
         act.images.lensExact.clear();
@@ -239,8 +282,9 @@ final class Tabs {
         act.life.loadQueue.clear();
         act.cur = act.life.shown = null;
         act.web = null;
-        newTab(HOME);
+        act.closed.spare = newTab(HOME);
         act.switcher.hideSwitcher();
+        act.closed.offerUndo();
     }
 
     // Groups the dragged entry with the one it was dropped on.
@@ -295,8 +339,15 @@ final class Tabs {
 
     // Closes a tab; if it was on screen, its opener comes back (selected first, so nothing in between counts as a tab switch).
     void closeToOpener(Tab tab) {
+        closeToOpener(tab, true);
+    }
+
+    // undo false for a tab the user never took as theirs, like a popup that only led to a blocked site
+    void closeToOpener(Tab tab, boolean undo) {
+        if (undo) act.closed.remember(tab); // before select, while the tab is still on screen
         Tab back = openedFrom.get(tab);
         if (tab == act.cur && back != null && allTabs().contains(back)) select(back);
-        closeTab(tab);
+        closeTab(tab, true);
+        if (undo) act.closed.offerUndo();
     }
 }

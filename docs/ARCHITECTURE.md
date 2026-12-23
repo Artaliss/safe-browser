@@ -22,12 +22,15 @@ Tabs
 
 - `Tab`, `Group`: one open tab and one tab group.
 - `Tabs`: the switcher's list of tabs and groups, which tab each WebView belongs to, selecting, opening and
-  closing tabs, and saving the list.
+  closing tabs, and saving the list. `saveSoon` saves it a second after any change; `onPause` saves at once.
 - `SavedTabs`: the saved tab list format, including the older `[url, title]` and url-only entries.
+- `TabOrder`: where a tab a link opened goes (after the tab with the link and the tabs it opened before).
+- `UndoClose`: the "เลิกทำ" bar after a close and the recently closed list in the switcher's menu.
+  `RecentlyClosed` holds that list and its saved format.
 - `TabLife`: which tabs keep a WebView. Wakes the tab on screen, puts the others to sleep, runs the queue
   of tabs loading out of sight, and rebuilds a tab after a renderer crash.
-- `Switcher`: the tab grid with snapshots, the group sheet, picking tabs to group, and drag to reorder,
-  group or close. `ThumbCache` keeps the snapshots.
+- `Switcher`: the tab grid with snapshots, the group sheet, picking tabs to group, drag to reorder, group
+  or close, and tab search (`TabFilter` matches the words). `ThumbCache` keeps the snapshots.
 - `GroupStrip`: the bottom bar of favicons for a tab in a group.
 - `Bars`: folds the top bar and the group bar away while reading.
 
@@ -62,6 +65,8 @@ Blocking and hiding
 
 Screens and dialogs
 
+- `Snackbar`: the bar at the bottom for a message that needs more time than a toast, or a button
+  (`act.snack.show(text)`, or `show(text, button, action)`). Short notes stay toasts.
 - `Menus`: the main menu and the long-press menu.
 - `Library`: bookmarks, history (`History` stores it) and clearing data.
 - `BlockDialogs`: the "sites this page loaded" and "blocked sites" screens.
@@ -107,8 +112,9 @@ strings to its own section. That keeps changes made in parallel on separate line
 ## Tests
 
 `app/src/test` runs on the JVM with no Android: host matching and the Public Suffix List, the ad lists'
-parser, matcher, compiled file and updater (against a fake server), `Urls`,
-`RedirectRules`, `SavedTabs`, `History`, `HideRules`, `VideoShape` and the scripts' comment stripping.
+parser, matcher, compiled file and updater (against a fake server), `Urls`, `RedirectRules`, `SavedTabs`,
+`RecentlyClosed`, `TabOrder`, `TabFilter`, `History`, `HideRules`, `VideoShape` and the scripts' comment
+stripping.
 `unitTests.returnDefaultValues` is off, so a test that reaches an Android stub fails instead of getting
 zeros back. Logic that should be tested belongs in one of these plain classes, not in a part that
 needs `act`.

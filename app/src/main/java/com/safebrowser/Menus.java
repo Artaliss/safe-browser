@@ -61,10 +61,10 @@ final class Menus {
         float x = act.fingers.touchX, y = act.fingers.touchY;
         if (l != null) {
             names.add(act.getString(R.string.link_open_in_group));
-            acts.add(() -> act.tabs.newTab(l, act.tabs.ensureGroup(act.cur), false));
+            acts.add(() -> act.tabs.newTab(l, act.tabs.ensureGroup(act.cur), false, act.cur));
             names.add(act.getString(R.string.link_open));
             acts.add(() -> {
-                Tab from = act.cur, tab = act.tabs.newTab(l, act.tabs.groupOf(from), false);
+                Tab from = act.cur, tab = act.tabs.newTab(l, act.tabs.groupOf(from), false, from);
                 act.tabs.openedFrom.put(tab, from); // before select, which would otherwise count this as a switch to another tab
                 act.tabs.select(tab);
             });
@@ -84,7 +84,7 @@ final class Menus {
         acts.add(() -> act.picker.startPickerAt(x, y));
         if (img != null) {
             names.add(act.getString(R.string.image_open));
-            acts.add(() -> act.tabs.newTab(img, act.tabs.groupOf(act.cur), true));
+            acts.add(() -> act.tabs.newTab(img, act.tabs.groupOf(act.cur), true, act.cur));
             names.add(act.getString(R.string.image_find_source));
             acts.add(() -> act.images.searchImageUrl(img, act.web.getUrl()));
             names.add(act.getString(R.string.image_yandex));

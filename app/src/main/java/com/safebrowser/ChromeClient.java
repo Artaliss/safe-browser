@@ -33,7 +33,7 @@ final class ChromeClient extends WebChromeClient {
         }
         Tab tab = act.tabs.tabOf.get(window);
         if (tab != null) act.ui.post(() -> {
-            if (act.tabs.allTabs().contains(tab)) act.tabs.closeToOpener(tab);
+            if (act.tabs.allTabs().contains(tab)) act.tabs.closeToOpener(tab, false); // the page closed it, not the user
         });
     }
 
