@@ -31,8 +31,7 @@ final class Library {
 
     History history; // see history()
 
-    // ---- bookmarks & history (stored as JSON arrays of [title, url]) ----
-
+    // Bookmarks are a JSON array of [title, url] in the main prefs.
     void toggleBookmark() {
         String url = act.web.getUrl();
         if (url == null) return;

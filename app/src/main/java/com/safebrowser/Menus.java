@@ -102,8 +102,6 @@ final class Menus {
                 .show();
     }
 
-    // ---- menu ----
-
     void showMenu(View anchor) {
         PopupMenu p = new PopupMenu(act, anchor);
         Menu m = p.getMenu();

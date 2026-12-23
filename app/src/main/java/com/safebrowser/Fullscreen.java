@@ -84,8 +84,6 @@ final class Fullscreen {
         return b;
     }
 
-    // ---- misc ----
-
     void exitFullscreen() {
         if (customView == null) return;
         fullscreen.removeAllViews(); // the video and our search button

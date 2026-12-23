@@ -34,8 +34,6 @@ final class Blocker {
     // popup's counts carry over when it becomes a tab.
     final Map<WebView, Map<String, Integer>> requested = new ConcurrentHashMap<>();
 
-    // ---- user blacklist ----
-
     // The bundled ad list, the Public Suffix List the host checks need, and the user's own block list.
     void loadLists() {
         PublicSuffix.toAscii = Hosts::uts46;

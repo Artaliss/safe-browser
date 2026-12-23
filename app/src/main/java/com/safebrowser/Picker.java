@@ -26,8 +26,6 @@ final class Picker {
 
     View pickerBar;
 
-    // ---- tap-to-hide element picker (like uBlock's element picker) ----
-
     void startPicker() {
         if (pickerBar != null || act.web.getUrl() == null || !isWeb(Uri.parse(act.web.getUrl()))) return;
         WebView target = act.web;

@@ -126,8 +126,6 @@ final class Switcher {
         return s;
     }
 
-    // ---- tab UI: switcher grid, group sheet, bottom group strip ----
-
     void setupTabViews() {
         tabCount = act.findViewById(R.id.tabs);
         tabCount.setOnClickListener(v -> showTabs());

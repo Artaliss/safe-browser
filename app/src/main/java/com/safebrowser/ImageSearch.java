@@ -46,8 +46,6 @@ final class ImageSearch {
 
     View cropLayer;
 
-    // ---- search by image: find where a picture or video frame comes from ----
-
     final Set<Tab> lensExact = new HashSet<>();
     private static final int TIMEOUT_MS = 15_000; // to fetch a picture from its URL
     private static final int MAX_DOWNLOAD = 20 << 20; // bytes; a bigger picture is refused

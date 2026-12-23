@@ -16,8 +16,6 @@ final class Bars {
         this.act = act;
     }
 
-    // ---- top bar and group bar fold away while reading ----
-
     private static final int BARS_MS = 200;
     private View topBar;
     Tab barsTab; // tab the bars were last set for; a different tab brings them back
