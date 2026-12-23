@@ -126,56 +126,11 @@ import static com.safebrowser.Urls.isWeb;
 import static com.safebrowser.Urls.toUrl;
 
 public class MainActivity extends Activity {
-    private static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
     private static final int REQ_FILE = 1;
     private static final int REQ_IMAGE = 2;
 
-    // Chrome tab-group colours: grey, blue, red, yellow, green, pink, purple, cyan, orange
-    private static final int[] GROUP_COLORS = {0xFF5F6368, 0xFF1A73E8, 0xFFD93025, 0xFFF9AB00, 0xFF1E8E3E,
-            0xFFD01884, 0xFF9334E6, 0xFF007B83, 0xFFFA903E};
     private static final String[] GROUP_COLOR_NAMES = {"เทา", "น้ำเงิน", "แดง", "เหลือง", "เขียว", "ชมพู", "ม่วง", "ฟ้า", "ส้ม"};
     private static final int BLUE = 0xFF1A73E8;
-
-    // a random positive number that names a tab or group in the switcher's adapters and a tab's snapshot file
-    static long newId() {
-        return ThreadLocalRandom.current().nextLong() & Long.MAX_VALUE;
-    }
-
-    static class Group {
-        final long id = newId();
-        String name = "";
-        int color;
-        final List<Tab> tabs = new ArrayList<>();
-
-        Group(int color) {
-            this.color = color;
-        }
-    }
-
-    // One open tab. A WebView costs memory in the app and in the renderer process all tabs share, even
-    // with nothing loaded, so only a few tabs hold one: the tab on screen, the KEEP_LIVE tabs used before
-    // it, the page that opened the tab on screen, a page that would lose typed text or a video position,
-    // and tabs still loading out of sight (see restTabs). Every other tab keeps only what it needs to
-    // load again when shown (see wake and sleepTab).
-    static class Tab {
-        long id = newId(); // kept in the saved tab list, so a restored tab finds its snapshot again
-        WebView view; // null while asleep
-        boolean blank; // has a WebView that hasn't loaded the tab's page yet, e.g. shown while the app was in the background
-        boolean held; // blank because its renderer died twice in a row on screen; loads on a pull-down or when the user comes back to it
-        String url = "", title = ""; // from the saved tab list, or as they were when it last slept
-        Bundle state; // back history and scroll from WebView.saveState, kept while asleep
-        Bitmap icon; // favicon as it was when it last slept, for the group strip
-        long loadingUntil; // uptimeMillis; opened out of sight, it keeps its WebView until its page finishes or this passes
-        long rebuiltAt; // uptimeMillis when its renderer last died on screen and it was reloaded; 0 if never
-        boolean desktop; // desktop mode; every WebView the tab gets is set up for it (see applyDesktop)
-        boolean asking; // restTabs asked the page whether sleep would lose anything, and the answer isn't back
-        boolean idle; // the page answered that nothing would be lost, so restTabs puts the tab to sleep
-
-        Tab(String url, String title) {
-            this.url = url;
-            this.title = title;
-        }
-    }
 
     // switcher order: each entry is a lone Tab or a Group of them
     private final List<Object> entries = new ArrayList<>();
@@ -667,21 +622,7 @@ public class MainActivity extends Activity {
 
     // Writes the open tabs, unless they are exactly what was written last time.
     private void saveTabs() {
-        JSONArray out = new JSONArray();
-        try {
-            for (Object e : entries) {
-                if (!(e instanceof Group)) {
-                    out.put(savedTab((Tab) e));
-                    continue;
-                }
-                Group g = (Group) e;
-                JSONArray urls = new JSONArray();
-                for (Tab t : g.tabs) urls.put(savedTab(t));
-                out.put(new JSONObject().put("n", g.name).put("c", g.color).put("u", urls));
-            }
-        } catch (JSONException ignored) {
-        }
-        String tabs = out.toString();
+        String tabs = SavedTabs.write(entries, this::urlOf, MainActivity::pageTitle);
         int at = allTabs().indexOf(cur);
         if (tabs.equals(savedTabs) && at == savedTab) return;
         tabPrefs.edit().putString("tabs", tabs).putInt("tab", at).apply();
@@ -808,13 +749,6 @@ public class MainActivity extends Activity {
         return url == null || url.isEmpty() ? HOME : url;
     }
 
-    // a tab as the saved tab list keeps it: [url, title, id], with true after them for desktop mode. A data: URL
-    // can run to megabytes, so url and title are capped.
-    private JSONArray savedTab(Tab t) {
-        JSONArray a = new JSONArray().put(cap(urlOf(t), 8192)).put(cap(pageTitle(t), History.MAX_TEXT)).put(Long.toString(t.id, 36));
-        return t.desktop ? a.put(true) : a;
-    }
-
     private static String groupTitle(Group g) {
         return g.name.isEmpty() ? g.tabs.size() + " แท็บ" : g.name;
     }
@@ -823,8 +757,8 @@ public class MainActivity extends Activity {
     private int nextColor() {
         List<Integer> used = new ArrayList<>();
         for (Object e : entries) if (e instanceof Group) used.add(((Group) e).color);
-        for (int c : GROUP_COLORS) if (!used.contains(c)) return c;
-        return GROUP_COLORS[used.size() % GROUP_COLORS.length];
+        for (int c : Group.COLORS) if (!used.contains(c)) return c;
+        return Group.COLORS[used.size() % Group.COLORS.length];
     }
 
     // until onResume a tab that should wake waits, so a renderer Android just killed isn't refilled in the background
@@ -852,43 +786,10 @@ public class MainActivity extends Activity {
     private void restoreTabs() {
         savedTabs = tabPrefs.getString("tabs", "[]");
         savedTab = tabPrefs.getInt("tab", 0);
-        JSONArray open;
-        try {
-            open = new JSONArray(savedTabs);
-        } catch (JSONException e) {
-            open = new JSONArray();
-        }
-        for (int i = 0; i < open.length(); i++) {
-            JSONObject o = open.optJSONObject(i);
-            if (o == null) {
-                restoreTab(open, i, null);
-                continue;
-            }
-            Group g = new Group(o.optInt("c", GROUP_COLORS[0]));
-            g.name = o.optString("n");
-            entries.add(g);
-            JSONArray urls = o.optJSONArray("u");
-            for (int j = 0; urls != null && j < urls.length(); j++) restoreTab(urls, j, g);
-            if (g.tabs.isEmpty()) entries.remove(g);
-        }
+        entries.addAll(SavedTabs.read(savedTabs));
         List<Tab> all = allTabs();
         if (all.isEmpty()) newTab(HOME);
         else select(all.get(Math.max(0, Math.min(savedTab, all.size() - 1))));
-    }
-
-    // A saved tab is [url, title, id], or [url, title, id, true] in desktop mode; older versions saved [url, title]
-    // or only the url. A restored tab has no WebView until it is first shown, so a cold start with a hundred tabs
-    // builds one WebView instead of a hundred.
-    private void restoreTab(JSONArray list, int i, Group g) {
-        JSONArray s = list.optJSONArray(i);
-        Tab t = new Tab(s != null ? s.optString(0) : list.optString(i), s != null ? s.optString(1) : "");
-        try {
-            if (s != null && !s.optString(2).isEmpty()) t.id = Long.parseLong(s.optString(2), 36);
-        } catch (NumberFormatException ignored) {
-        }
-        t.desktop = s != null && s.optBoolean(3);
-        if (g != null) g.tabs.add(t);
-        else entries.add(t);
     }
 
     private void attach(Tab t, WebView v) {
@@ -900,7 +801,7 @@ public class MainActivity extends Activity {
     // Desktop mode belongs to the tab, so each WebView it gets (after a sleep, say) is set up the same way.
     private void applyDesktop(Tab t) {
         WebSettings s = t.view.getSettings();
-        s.setUserAgentString(t.desktop ? DESKTOP_UA : null);
+        s.setUserAgentString(t.desktop ? Tab.DESKTOP_UA : null);
         s.setUseWideViewPort(t.desktop);
         s.setLoadWithOverviewMode(t.desktop);
     }
@@ -1328,12 +1229,12 @@ public class MainActivity extends Activity {
     }
 
     private void chooseColor(Group g) {
-        CharSequence[] names = new CharSequence[GROUP_COLORS.length];
-        for (int i = 0; i < names.length; i++) names[i] = dotted(GROUP_COLOR_NAMES[i], GROUP_COLORS[i]);
+        CharSequence[] names = new CharSequence[Group.COLORS.length];
+        for (int i = 0; i < names.length; i++) names[i] = dotted(GROUP_COLOR_NAMES[i], Group.COLORS[i]);
         new AlertDialog.Builder(this)
                 .setTitle("สีของกลุ่ม")
                 .setItems(names, (d, i) -> {
-                    g.color = GROUP_COLORS[i];
+                    g.color = Group.COLORS[i];
                     updateTabUi();
                 })
                 .show();
@@ -2546,7 +2447,7 @@ public class MainActivity extends Activity {
         Tab t = new Tab(url == null ? "" : url, "");
         attach(t, w);
         // its page has loaded already, so the tab takes the mode the WebView has rather than its opener's
-        t.desktop = DESKTOP_UA.equals(w.getSettings().getUserAgentString());
+        t.desktop = Tab.DESKTOP_UA.equals(w.getSettings().getUserAgentString());
         committed.put(w, navOf(w, url));
         boolean open = opener != null && allTabs().contains(opener);
         Group g = open ? groupOf(opener) : null;
