@@ -49,6 +49,10 @@ final class ImageSearch {
     // ---- search by image: find where a picture or video frame comes from ----
 
     final Set<Tab> lensExact = new HashSet<>();
+    private static final int TIMEOUT_MS = 15_000; // to fetch a picture from its URL
+    private static final int MAX_DOWNLOAD = 20 << 20; // bytes; a bigger picture is refused
+    private static final int MAX_SIDE = 2048; // px; bigger pictures are decoded at a fraction of their size
+    private static final int JPEG_QUALITY = 80; // for the copy sent to Lens or Bing
 
     void chooseImageSearch() {
         new AlertDialog.Builder(act)
@@ -190,8 +194,8 @@ final class ImageSearch {
                     c.setRequestProperty("User-Agent", ua);
                     if (send != null) c.setRequestProperty("Cookie", send);
                     if (referer != null) c.setRequestProperty("Referer", referer);
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(15000);
+                    c.setConnectTimeout(TIMEOUT_MS);
+                    c.setReadTimeout(TIMEOUT_MS);
                     String next = c.getResponseCode() / 100 == 3 ? c.getHeaderField("Location") : null;
                     if (next == null) break;
                     c.disconnect();
@@ -235,7 +239,7 @@ final class ImageSearch {
         float scale = Math.min(1f, 1600f / Math.max(b.getWidth(), b.getHeight()));
         if (scale < 1f) b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * scale), Math.round(b.getHeight() * scale), true);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.JPEG, 80, out);
+        b.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out);
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
     }
 
@@ -275,19 +279,19 @@ final class ImageSearch {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         for (int n; (n = in.read(buf)) > 0; ) {
-            if (out.size() + n > 20 << 20) throw new IOException("image too big");
+            if (out.size() + n > MAX_DOWNLOAD) throw new IOException("image too big");
             out.write(buf, 0, n);
         }
         return out.toByteArray();
     }
 
-    // decodes at most ~2048px on the long side so huge images don't run out of memory
+    // decodes at most ~MAX_SIDE px on the long side so huge images don't run out of memory
     private static Bitmap decodeScaled(byte[] bytes) {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
         int sample = 1;
-        while (Math.max(o.outWidth, o.outHeight) / sample > 2048) sample *= 2;
+        while (Math.max(o.outWidth, o.outHeight) / sample > MAX_SIDE) sample *= 2;
         BitmapFactory.Options real = new BitmapFactory.Options();
         real.inSampleSize = sample;
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, real);

@@ -27,6 +27,7 @@ final class JsDialogs {
     // JavaScript dialogs per tab: how many since its page started, and the site the user silenced
     final Map<Tab, Integer> dialogCount = new WeakHashMap<>();
     private final Map<Tab, String> mutedSite = new WeakHashMap<>();
+    private static final int MAX_MESSAGE = 1000; // characters of a page's message shown; the rest is cut
     private AlertDialog jsAsk;
     private static final int DIALOGS_PER_PAGE = 3;
     static final int JS_ALERT = 0, JS_CONFIRM = 1, JS_PROMPT = 2, JS_LEAVE = 3;
@@ -76,7 +77,7 @@ final class JsDialogs {
                     .setPositiveButton(R.string.js_leave, (x, i) -> answer.accept(true))
                     .setNegativeButton(R.string.js_stay, (x, i) -> answer.accept(false));
         } else {
-            String text = message == null ? "" : message.length() > 1000 ? message.substring(0, 1000) + "…" : message;
+            String text = message == null ? "" : message.length() > MAX_MESSAGE ? message.substring(0, MAX_MESSAGE) + "…" : message;
             b.setTitle(act.getString(R.string.js_title, host)).setMessage(text).setPositiveButton(R.string.ok, (x, i) -> answer.accept(true));
             if (kind != JS_ALERT) b.setNegativeButton(R.string.cancel, (x, i) -> answer.accept(false));
         }

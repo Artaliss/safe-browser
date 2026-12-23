@@ -24,6 +24,7 @@ import java.util.concurrent.Executor;
 final class History {
     static final int MAX = 300;
     static final int MAX_TEXT = 2048; // longer titles and URLs are cut; data: URLs can run to megabytes
+    private static final long WRITE_MS = 3000; // the file is written this long after the last change, once for a burst of visits
 
     static final class Visit {
         final String title, url;
@@ -93,7 +94,7 @@ final class History {
     private void changed() {
         dirty = true;
         ui.removeCallbacks(write);
-        ui.postDelayed(write, 3000);
+        ui.postDelayed(write, WRITE_MS);
     }
 
     // writes a pending change now, e.g. when the app goes to the background

@@ -64,6 +64,8 @@ public class MainActivity extends Activity {
     Scripts scripts; // what the app puts into pages, from res/raw
     String startScript, cleanScript; // see onCreate
     ValueCallback<Uri[]> fileCallback;
+    private static final int THUMB_CACHE_BYTES = 10 << 20; // tab snapshots kept on disk
+    private static final int MAX_SAVED_PAGE = 100_000; // bytes of tab history kept for Android (see onSaveInstanceState)
 
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
     // this activity; the work starts in onCreate.
@@ -114,7 +116,7 @@ public class MainActivity extends Activity {
         docStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
         cleanScript = scripts.adClean + "(" + new JSONArray(blocker.lists.ads) + ")";
         startScript = cleanScript + ";" + scripts.topCheck;
-        switcher.thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), 10 << 20, IO, ui);
+        switcher.thumbs = new ThumbCache(new File(getCacheDir(), "thumbs"), THUMB_CACHE_BYTES, IO, ui);
         tabs.tabPrefs = getSharedPreferences("tabs", MODE_PRIVATE);
         if (!tabs.tabPrefs.contains("tabs") && prefs.contains("tabs")) { // older versions kept the tab list in the main prefs file
             tabs.tabPrefs.edit().putString("tabs", prefs.getString("tabs", "[]")).putInt("tab", prefs.getInt("tab", 0)).commit();
@@ -250,7 +252,7 @@ public class MainActivity extends Activity {
         // a long history could push the bundle past Binder's 1 MB limit, and that crashes the app on its way out
         android.os.Parcel p = android.os.Parcel.obtain();
         p.writeBundle(page);
-        if (p.dataSize() < 100_000) out.putBundle("page", page);
+        if (p.dataSize() < MAX_SAVED_PAGE) out.putBundle("page", page);
         p.recycle();
     }
 

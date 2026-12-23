@@ -30,10 +30,12 @@ final class Updater {
     private static final String RELEASES = "https://api.github.com/repos/Artaliss/safe-browser/releases/latest";
     private static final String DOWNLOAD_PREFIX = "https://github.com/Artaliss/safe-browser/releases/download/";
     private static final String UPDATE_APK = "SafeBrowser.apk"; // the release file build.yml uploads
+    private static final long CHECK_EVERY_MS = 6 * 3600_000L; // at launch, at most this often
+    private static final int TIMEOUT_MS = 10_000; // for the GitHub API
 
     // A check now and then as the app starts, and a look at an update that finished downloading while it was closed.
     void checkAtLaunch() {
-        if (System.currentTimeMillis() - act.prefs.getLong("lastUpdateCheck", 0) > 6 * 3600_000L) checkUpdate(false);
+        if (System.currentTimeMillis() - act.prefs.getLong("lastUpdateCheck", 0) > CHECK_EVERY_MS) checkUpdate(false);
         // an update download that finished while the app was closed still gets looked over
         long update = act.prefs.getLong("updateId", -1);
         if (update >= 0) UpdateCheck.finished(act.getApplicationContext(), update);
@@ -58,8 +60,8 @@ final class Updater {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
                 c.setRequestProperty("Accept", "application/vnd.github+json");
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(10000);
+                c.setConnectTimeout(TIMEOUT_MS);
+                c.setReadTimeout(TIMEOUT_MS);
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {

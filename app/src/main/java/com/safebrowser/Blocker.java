@@ -134,14 +134,15 @@ final class Blocker {
     }
 
     private final Set<WebView> tellSoon = ConcurrentHashMap.newKeySet();
+    private static final long TELL_MS = 500;
 
-    // network thread: a request the user's list blocked after the page loaded, like a lazy ad, reaches the page within half a second
+    // network thread: a request the user's list blocked after the page loaded, like a lazy ad, reaches the page within TELL_MS
     private void tellBlockedSoon(WebView view) {
         if (!tellSoon.add(view)) return;
         act.ui.postDelayed(() -> {
             tellSoon.remove(view);
             if (act.tabs.tabOf.containsKey(view)) tellBlocked(view);
-        }, 500);
+        }, TELL_MS);
     }
 
     // A page's service worker fetches outside any WebView, where shouldInterceptRequest never sees the request.

@@ -576,6 +576,7 @@ final class Switcher {
 
         View edgeOf;
         long edgeSince;
+        static final long EDGE_REST_MS = 400;
 
         @Override
         public RecyclerView.ViewHolder chooseDropTarget(RecyclerView.ViewHolder dragged, List<RecyclerView.ViewHolder> targets, int curX, int curY) {
@@ -595,7 +596,7 @@ final class Switcher {
                     edgeSince = now;
                     return null;
                 }
-                if (now - edgeSince < 400) return null;
+                if (now - edgeSince < EDGE_REST_MS) return null;
                 edgeOf = null;
                 return t;
             }

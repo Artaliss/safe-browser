@@ -139,7 +139,7 @@ final class Guard {
         v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         ((ViewGroup) act.findViewById(android.R.id.content)).addView(v, 0,
                 new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        capLater(v, p, 3);
+        capLater(v, p, CAP_TRIES);
         return v;
     }
 
@@ -175,6 +175,12 @@ final class Guard {
         return false;
     }
 
+    // A hidden page is decided once it has been quiet this long; a loader page may still jump somewhere by script.
+    static final long QUIET_MS = 1200;
+    // A hidden page that never goes quiet is looked at every CAP_MS, CAP_TRIES times, then opened or given up.
+    private static final long CAP_MS = 5000;
+    private static final int CAP_TRIES = 3;
+
     void settleLater(WebView v, Pending p, long ms) {
         int seq = ++p.seq;
         act.ui.postDelayed(() -> {
@@ -192,7 +198,7 @@ final class Guard {
                 if (p.popup) act.toast(R.string.guard_link_failed);
                 discard(v);
             }
-        }, 5000);
+        }, CAP_MS);
     }
 
     // The hidden WebView went quiet: open it, or ask first when it ended up on a site nobody picked.

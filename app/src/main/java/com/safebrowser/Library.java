@@ -191,6 +191,8 @@ final class Library {
         act.toast(R.string.clear_data_done);
     }
 
+    private static final long DAY_MS = 86_400_000L;
+
     private String dayLabel(long t, java.text.DateFormat fmt) {
         java.util.Calendar c = java.util.Calendar.getInstance();
         c.set(java.util.Calendar.HOUR_OF_DAY, 0);
@@ -199,7 +201,7 @@ final class Library {
         c.set(java.util.Calendar.MILLISECOND, 0);
         long today = c.getTimeInMillis();
         if (t >= today) return act.getString(R.string.today);
-        if (t >= today - 86_400_000L) return act.getString(R.string.yesterday);
+        if (t >= today - DAY_MS) return act.getString(R.string.yesterday);
         return fmt.format(new java.util.Date(t));
     }
 

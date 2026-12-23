@@ -108,7 +108,7 @@ final class PageClient extends WebViewClient {
         Guard.Pending p = act.guard.pending.get(view);
         if (p == null) act.webs.pageDone(view, url);
         // a loader page may still jump somewhere by script, so wait for a quiet moment before deciding
-        else if (!url.startsWith("about:")) act.guard.settleLater(view, p, 1200);
+        else if (!url.startsWith("about:")) act.guard.settleLater(view, p, Guard.QUIET_MS);
     }
 
     @Override
