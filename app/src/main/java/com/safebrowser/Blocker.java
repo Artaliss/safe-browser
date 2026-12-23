@@ -64,13 +64,13 @@ final class Blocker {
         String site = baseDomain(host);
         lists.mine.add(site);
         saveBlocked();
-        act.toast("บล็อก " + site + " แล้ว จะไม่เปิดหรือเด้งมาอีก");
+        act.toast(act.getString(R.string.blocked_site_done, site));
     }
 
     void blockHost(String host) {
         lists.mine.add(PublicSuffix.normalize(host));
         saveBlocked();
-        act.toast("บล็อก " + host + " แล้ว");
+        act.toast(act.getString(R.string.blocked_host_done, host));
     }
 
     // Network thread, for every request a page makes. It may only touch what is safe from there: the request

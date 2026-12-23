@@ -31,8 +31,8 @@ final class Fullscreen {
 
     void chooseVideoSearch() {
         new AlertDialog.Builder(act)
-                .setTitle("ค้นหาภาพตอนดูวิดีโอเต็มจอ")
-                .setSingleChoiceItems(new String[]{"กดค้างที่จอ", "แสดงปุ่มมุมขวาบน", "ปิด"}, videoSearchMode(), (d, i) -> {
+                .setTitle(R.string.video_search_title)
+                .setSingleChoiceItems(new String[]{act.getString(R.string.video_search_hold), act.getString(R.string.video_search_button), act.getString(R.string.video_search_off)}, videoSearchMode(), (d, i) -> {
                     act.prefs.edit().putInt("videoSearch", i).apply();
                     d.dismiss();
                 })
@@ -71,7 +71,7 @@ final class Fullscreen {
 
     private Button fullscreenSearchButton() {
         Button b = new Button(act);
-        b.setText("ค้นหาภาพนี้");
+        b.setText(R.string.video_search_this);
         b.setTextColor(0xFFFFFFFF);
         b.setBackground(act.box(0x99000000, 0x66FFFFFF, 1, 20));
         b.setOnClickListener(v -> {

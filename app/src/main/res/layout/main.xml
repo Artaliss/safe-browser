@@ -20,7 +20,7 @@
                 android:layout_height="wrap_content"
                 android:layout_margin="6dp"
                 android:layout_weight="1"
-                android:hint="ค้นหาด้วย Google หรือพิมพ์ URL"
+                android:hint="@string/bar_hint"
                 android:imeOptions="actionGo"
                 android:inputType="textUri"
                 android:selectAllOnFocus="true"
@@ -31,7 +31,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:minWidth="0dp"
-                android:contentDescription="แท็บทั้งหมด"
+                android:contentDescription="@string/all_tabs"
                 android:text="1" />
             <Button
                 android:id="@+id/menu"
@@ -39,7 +39,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:minWidth="0dp"
-                android:contentDescription="เมนู"
+                android:contentDescription="@string/menu"
                 android:text="⋮"
                 android:textSize="22sp" />
         </LinearLayout>
@@ -57,7 +57,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:hint="ค้นหาในหน้านี้"
+                android:hint="@string/find_hint"
                 android:imeOptions="actionSearch"
                 android:inputType="text"
                 android:singleLine="true" />
@@ -72,7 +72,7 @@
                 android:layout_width="44dp"
                 android:layout_height="44dp"
                 android:minWidth="0dp"
-                android:contentDescription="ก่อนหน้า"
+                android:contentDescription="@string/find_previous"
                 android:text="▲" />
             <Button
                 android:id="@+id/findnext"
@@ -80,7 +80,7 @@
                 android:layout_width="44dp"
                 android:layout_height="44dp"
                 android:minWidth="0dp"
-                android:contentDescription="ถัดไป"
+                android:contentDescription="@string/find_next"
                 android:text="▼" />
             <Button
                 android:id="@+id/findclose"
@@ -88,7 +88,7 @@
                 android:layout_width="44dp"
                 android:layout_height="44dp"
                 android:minWidth="0dp"
-                android:contentDescription="ปิดการค้นหา"
+                android:contentDescription="@string/find_close"
                 android:text="✕" />
         </LinearLayout>
 
@@ -123,7 +123,7 @@
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:contentDescription="ดูแท็บในกลุ่ม"
+                android:contentDescription="@string/strip_open_group"
                 android:minWidth="0dp"
                 android:text="⌃"
                 android:textSize="20sp" />
@@ -144,7 +144,7 @@
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:contentDescription="แท็บใหม่ในกลุ่ม"
+                android:contentDescription="@string/new_tab_in_group"
                 android:minWidth="0dp"
                 android:text="＋"
                 android:textSize="22sp" />
@@ -178,7 +178,7 @@
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
-                android:text="จัดกลุ่ม"
+                android:text="@string/select_group"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/newtab"
@@ -186,7 +186,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:minWidth="0dp"
-                android:contentDescription="แท็บใหม่"
+                android:contentDescription="@string/new_tab"
                 android:text="＋"
                 android:textSize="24sp" />
             <Button
@@ -195,7 +195,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:minWidth="0dp"
-                android:contentDescription="เมนูแท็บ"
+                android:contentDescription="@string/tabs_menu"
                 android:text="⋮"
                 android:textSize="22sp" />
         </LinearLayout>
@@ -233,7 +233,7 @@
                     android:layout_width="16dp"
                     android:layout_height="16dp"
                     android:layout_margin="12dp"
-                    android:contentDescription="สีของกลุ่ม" />
+                    android:contentDescription="@string/group_color" />
                 <EditText
                     android:id="@+id/groupname"
                     android:layout_width="0dp"
@@ -248,7 +248,7 @@
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:contentDescription="แท็บใหม่ในกลุ่ม"
+                    android:contentDescription="@string/new_tab_in_group"
                     android:minWidth="0dp"
                     android:text="＋"
                     android:textSize="22sp" />
@@ -257,7 +257,7 @@
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:contentDescription="เมนูกลุ่ม"
+                    android:contentDescription="@string/group_menu"
                     android:minWidth="0dp"
                     android:text="⋮"
                     android:textSize="22sp" />
@@ -279,7 +279,7 @@
                     android:layout_gravity="bottom"
                     android:background="#E01A73E8"
                     android:gravity="center"
-                    android:text="ลากมาตรงนี้เพื่อเอาออกจากกลุ่ม"
+                    android:text="@string/remove_zone"
                     android:textColor="#FFFFFF"
                     android:visibility="gone" />
             </FrameLayout>

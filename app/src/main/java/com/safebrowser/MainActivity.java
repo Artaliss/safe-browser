@@ -303,8 +303,12 @@ public class MainActivity extends Activity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
+    void toast(int text) {
+        toast(getString(text));
+    }
+
     void blocked(String what) {
-        toast("บล็อกแล้ว: " + what);
+        toast(getString(R.string.blocked_toast, what));
     }
 
     void hideKeyboard(View v) {

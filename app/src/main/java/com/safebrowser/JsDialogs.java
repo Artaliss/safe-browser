@@ -58,7 +58,7 @@ final class JsDialogs {
             box.addView(field);
         }
         CheckBox mute = new CheckBox(act);
-        mute.setText("ไม่ต้องแสดงกล่องจากหน้านี้อีก");
+        mute.setText(R.string.js_mute);
         box.addView(mute);
         boolean[] answered = {false};
         Consumer<Boolean> answer = ok -> {
@@ -72,13 +72,13 @@ final class JsDialogs {
         };
         AlertDialog.Builder b = new AlertDialog.Builder(act).setView(box).setOnDismissListener(x -> answer.accept(false));
         if (kind == JS_LEAVE) {
-            b.setTitle("ออกจาก " + host + " ไหม").setMessage("สิ่งที่กรอกไว้ในหน้านี้อาจหายไป")
-                    .setPositiveButton("ออก", (x, i) -> answer.accept(true))
-                    .setNegativeButton("อยู่ต่อ", (x, i) -> answer.accept(false));
+            b.setTitle(act.getString(R.string.js_leave_title, host)).setMessage(R.string.js_leave_message)
+                    .setPositiveButton(R.string.js_leave, (x, i) -> answer.accept(true))
+                    .setNegativeButton(R.string.js_stay, (x, i) -> answer.accept(false));
         } else {
             String text = message == null ? "" : message.length() > 1000 ? message.substring(0, 1000) + "…" : message;
-            b.setTitle(host + " แจ้งว่า").setMessage(text).setPositiveButton("ตกลง", (x, i) -> answer.accept(true));
-            if (kind != JS_ALERT) b.setNegativeButton("ยกเลิก", (x, i) -> answer.accept(false));
+            b.setTitle(act.getString(R.string.js_title, host)).setMessage(text).setPositiveButton(R.string.ok, (x, i) -> answer.accept(true));
+            if (kind != JS_ALERT) b.setNegativeButton(R.string.cancel, (x, i) -> answer.accept(false));
         }
         jsAsk = b.show();
         return true;

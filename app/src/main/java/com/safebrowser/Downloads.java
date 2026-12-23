@@ -28,7 +28,7 @@ final class Downloads {
     void confirmDownload(String url, String ua, String disposition, String mime, String page) {
         Uri u = Uri.parse(url);
         if (!isWeb(u)) {
-            act.toast("ดาวน์โหลดไฟล์แบบนี้ไม่ได้");
+            act.toast(R.string.download_not_web);
             return;
         }
         String name = URLUtil.guessFileName(url, disposition, mime).replaceAll(BIDI_CONTROLS, "");
@@ -37,10 +37,9 @@ final class Downloads {
         boolean apk = lower.endsWith(".apk") || lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm")
                 || "application/vnd.android.package-archive".equals(mime);
         new AlertDialog.Builder(act)
-                .setTitle(apk ? "⚠ ไฟล์ติดตั้งแอป" : "ดาวน์โหลดไฟล์?")
-                .setMessage(name + "\nจาก " + u.getHost()
-                        + (apk ? "\n\nไฟล์แบบนี้ใช้ติดตั้งแอป ถ้าไม่ได้ตั้งใจโหลดเอง อย่าโหลด อาจเป็นไวรัส" : ""))
-                .setPositiveButton("ดาวน์โหลด", (d, w) -> {
+                .setTitle(apk ? act.getString(R.string.download_apk_title) : act.getString(R.string.download_title))
+                .setMessage(act.getString(R.string.download_message, name, u.getHost(), apk ? act.getString(R.string.download_apk_warning) : ""))
+                .setPositiveButton(R.string.download, (d, w) -> {
                     DownloadManager.Request r = new DownloadManager.Request(u);
                     // a file from the page's own site may need its sign-in; one from any other site gets no cookies
                     String cookie = page != null && sameSite(u.getHost(), Uri.parse(page).getHost())
@@ -50,9 +49,9 @@ final class Downloads {
                     r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                     r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
                     ((DownloadManager) act.getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(r);
-                    act.toast("กำลังดาวน์โหลด " + name);
+                    act.toast(act.getString(R.string.download_started, name));
                 })
-                .setNegativeButton("ยกเลิก", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 }

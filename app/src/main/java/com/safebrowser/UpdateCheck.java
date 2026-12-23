@@ -47,7 +47,7 @@ public class UpdateCheck extends BroadcastReceiver {
         String problem = problem(app, local == null ? null : Uri.parse(local).getPath(), prefs.getLong("updateBuild", 0));
         if (problem != null) {
             dm.remove(id); // takes the file and its notification away
-            Toast.makeText(app, "ไฟล์อัปเดตไม่ถูกต้อง เลยลบทิ้งแล้ว: " + problem, Toast.LENGTH_LONG).show();
+            Toast.makeText(app, app.getString(R.string.update_bad_file, problem), Toast.LENGTH_LONG).show();
         }
         return true;
     }
@@ -56,18 +56,18 @@ public class UpdateCheck extends BroadcastReceiver {
     static String problem(Context app, String path, long build) {
         PackageManager pm = app.getPackageManager();
         PackageInfo apk = path == null ? null : pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES);
-        if (apk == null) return "เปิดเป็นแอปไม่ได้";
-        if (!app.getPackageName().equals(apk.packageName)) return "เป็นแอปอื่น (" + apk.packageName + ")";
-        if (apk.getLongVersionCode() != build) return "เป็น build " + apk.getLongVersionCode() + " ไม่ใช่ build " + build;
+        if (apk == null) return app.getString(R.string.update_not_apk);
+        if (!app.getPackageName().equals(apk.packageName)) return app.getString(R.string.update_other_app, apk.packageName);
+        if (apk.getLongVersionCode() != build) return app.getString(R.string.update_wrong_build, apk.getLongVersionCode(), build);
         Set<String> mine;
         try {
             mine = signers(pm.getPackageInfo(app.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES));
         } catch (PackageManager.NameNotFoundException e) {
-            return "อ่านลายเซ็นของแอปที่ติดตั้งอยู่ไม่ได้";
+            return app.getString(R.string.update_no_own_signature);
         }
         Set<String> theirs = signers(apk);
-        if (mine.isEmpty() || theirs.isEmpty()) return "อ่านลายเซ็นไม่ได้";
-        if (!mine.equals(theirs)) return "เซ็นด้วยกุญแจคนละดอกกับแอปที่ติดตั้งอยู่";
+        if (mine.isEmpty() || theirs.isEmpty()) return app.getString(R.string.update_no_signature);
+        if (!mine.equals(theirs)) return app.getString(R.string.update_other_key);
         return null;
     }
 

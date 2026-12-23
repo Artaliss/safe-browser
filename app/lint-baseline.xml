@@ -8,7 +8,7 @@
         errorLine2="                                                                                                                        ~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="121"
+            line="120"
             column="121"/>
     </issue>
 
@@ -74,7 +74,7 @@
         errorLine2="                                                                    ~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/com/safebrowser/MainActivity.java"
-            line="115"
+            line="114"
             column="69"/>
     </issue>
 
@@ -333,45 +333,12 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;ค้นหาด้วย Google หรือพิมพ์ URL&quot;, should use `@string` resource"
-        errorLine1="                android:hint=&quot;ค้นหาด้วย Google หรือพิมพ์ URL&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="23"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;แท็บทั้งหมด&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;แท็บทั้งหมด&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="34"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;1&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;1&quot; />"
         errorLine2="                ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/main.xml"
             line="35"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;เมนู&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;เมนู&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="42"
             column="17"/>
     </issue>
 
@@ -388,45 +355,12 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;ค้นหาในหน้านี้&quot;, should use `@string` resource"
-        errorLine1="                android:hint=&quot;ค้นหาในหน้านี้&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="60"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ก่อนหน้า&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ก่อนหน้า&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="75"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;▲&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;▲&quot; />"
         errorLine2="                ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/main.xml"
             line="76"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ถัดไป&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ถัดไป&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="83"
             column="17"/>
     </issue>
 
@@ -443,34 +377,12 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;ปิดการค้นหา&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ปิดการค้นหา&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="91"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;✕&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;✕&quot; />"
         errorLine2="                ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/main.xml"
             line="92"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ดูแท็บในกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;ดูแท็บในกลุ่ม&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="126"
             column="17"/>
     </issue>
 
@@ -487,45 +399,12 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;แท็บใหม่ในกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;แท็บใหม่ในกลุ่ม&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="147"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;＋&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;＋&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/res/layout/main.xml"
             line="149"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;จัดกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                android:text=&quot;จัดกลุ่ม&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="181"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;แท็บใหม่&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;แท็บใหม่&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="189"
             column="17"/>
     </issue>
 
@@ -542,17 +421,6 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;เมนูแท็บ&quot;, should use `@string` resource"
-        errorLine1="                android:contentDescription=&quot;เมนูแท็บ&quot;"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="198"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;⋮&quot;, should use `@string` resource"
         errorLine1="                android:text=&quot;⋮&quot;"
         errorLine2="                ~~~~~~~~~~~~~~~~">
@@ -560,28 +428,6 @@
             file="src/main/res/layout/main.xml"
             line="199"
             column="17"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;สีของกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:contentDescription=&quot;สีของกลุ่ม&quot; />"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="236"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;แท็บใหม่ในกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:contentDescription=&quot;แท็บใหม่ในกลุ่ม&quot;"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="251"
-            column="21"/>
     </issue>
 
     <issue
@@ -597,17 +443,6 @@
 
     <issue
         id="HardcodedText"
-        message="Hardcoded string &quot;เมนูกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:contentDescription=&quot;เมนูกลุ่ม&quot;"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="260"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
         message="Hardcoded string &quot;⋮&quot;, should use `@string` resource"
         errorLine1="                    android:text=&quot;⋮&quot;"
         errorLine2="                    ~~~~~~~~~~~~~~~~">
@@ -615,28 +450,6 @@
             file="src/main/res/layout/main.xml"
             line="262"
             column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ลากมาตรงนี้เพื่อเอาออกจากกลุ่ม&quot;, should use `@string` resource"
-        errorLine1="                    android:text=&quot;ลากมาตรงนี้เพื่อเอาออกจากกลุ่ม&quot;"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/main.xml"
-            line="282"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="HardcodedText"
-        message="Hardcoded string &quot;ปิด&quot;, should use `@string` resource"
-        errorLine1="            android:contentDescription=&quot;ปิด&quot;"
-        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/res/layout/tab_card.xml"
-            line="33"
-            column="13"/>
     </issue>
 
     <issue

@@ -67,19 +67,19 @@ final class Menus {
         String l = link, img = image;
         float x = act.fingers.touchX, y = act.fingers.touchY;
         if (l != null) {
-            names.add("เปิดในแท็บใหม่ในกลุ่ม");
+            names.add(act.getString(R.string.link_open_in_group));
             acts.add(() -> act.tabs.newTab(l, act.tabs.ensureGroup(act.cur), false));
-            names.add("เปิดในแท็บใหม่");
+            names.add(act.getString(R.string.link_open));
             acts.add(() -> {
                 Tab from = act.cur, tab = act.tabs.newTab(l, act.tabs.groupOf(from), false);
                 act.tabs.openedFrom.put(tab, from); // before select, which would otherwise count this as a switch to another tab
                 act.tabs.select(tab);
             });
-            names.add("คัดลอกลิงก์");
+            names.add(act.getString(R.string.link_copy));
             acts.add(() -> copy(l));
             String host = Uri.parse(l).getHost();
             if (host != null && !act.blocker.isUserBlocked(host)) {
-                names.add("บล็อกเว็บนี้ (" + baseDomain(host) + ")");
+                names.add(act.getString(R.string.link_block_site, baseDomain(host)));
                 acts.add(() -> {
                     act.blocker.blockSite(host);
                     // hide this site's boxes already on the page; the page holds the link, so it learns nothing new
@@ -87,19 +87,19 @@ final class Menus {
                 });
             }
         }
-        names.add("ซ่อนโฆษณาตรงนี้");
+        names.add(act.getString(R.string.link_hide_ad));
         acts.add(() -> act.picker.startPickerAt(x, y));
         if (img != null) {
-            names.add("เปิดรูปในแท็บใหม่");
+            names.add(act.getString(R.string.image_open));
             acts.add(() -> act.tabs.newTab(img, act.tabs.groupOf(act.cur), true));
-            names.add("ค้นหาที่มาของรูปนี้");
+            names.add(act.getString(R.string.image_find_source));
             acts.add(() -> act.images.searchImageUrl(img, act.web.getUrl()));
-            names.add("ค้นหารูปนี้ด้วย Yandex");
+            names.add(act.getString(R.string.image_yandex));
             acts.add(() -> act.tabs.newTab("https://yandex.com/images/search?rpt=imageview&url=" + Uri.encode(img)));
-            names.add("ดาวน์โหลดรูป");
+            names.add(act.getString(R.string.image_download));
             acts.add(() -> act.downloads.confirmDownload(img, act.web.getSettings().getUserAgentString(), null, null, act.web.getUrl()));
             if (l == null) {
-                names.add("คัดลอกที่อยู่รูป");
+                names.add(act.getString(R.string.image_copy_url));
                 acts.add(() -> copy(img));
             }
         }
@@ -120,39 +120,39 @@ final class Menus {
         Group group = act.tabs.groupOf(tab);
         boolean desktop = tab.desktop;
         // everyday actions on top, the rest folded into three submenus
-        if (act.web.canGoForward()) add(m, "ไปข้างหน้า", act.web::goForward);
-        add(m, "แท็บใหม่", () -> act.tabs.newTab(HOME));
-        add(m, marked ? "★ ลบบุ๊กมาร์ก" : "☆ เพิ่มบุ๊กมาร์ก", act.library::toggleBookmark);
-        add(m, "บุ๊กมาร์ก", act.library::showBookmarks);
-        add(m, "ประวัติ", act.library::showHistory);
-        add(m, "ดาวน์โหลด", () -> act.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
-        add(m, "ค้นหาในหน้า", act.find::openFind);
-        add(m, "แปลหน้านี้", this::chooseTranslate);
-        add(m, "ค้นหาด้วยรูป", act.images::chooseImageSearch);
+        if (act.web.canGoForward()) add(m, act.getString(R.string.menu_forward), act.web::goForward);
+        add(m, act.getString(R.string.new_tab), () -> act.tabs.newTab(HOME));
+        add(m, marked ? act.getString(R.string.menu_bookmark_remove) : act.getString(R.string.menu_bookmark_add), act.library::toggleBookmark);
+        add(m, act.getString(R.string.bookmarks), act.library::showBookmarks);
+        add(m, act.getString(R.string.history), act.library::showHistory);
+        add(m, act.getString(R.string.download), () -> act.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
+        add(m, act.getString(R.string.menu_find), act.find::openFind);
+        add(m, act.getString(R.string.menu_translate), this::chooseTranslate);
+        add(m, act.getString(R.string.image_search), act.images::chooseImageSearch);
 
-        Menu page = m.addSubMenu("หน้านี้ ›");
-        add(page, "แชร์", this::share);
-        add(page, desktop ? "✓ เวอร์ชันเดสก์ท็อป" : "เวอร์ชันเดสก์ท็อป", this::toggleDesktop);
-        if (group == null) add(page, "เพิ่มแท็บลงในกลุ่ม", () -> act.switcher.chooseGroupFor(tab));
-        else add(page, "เอาแท็บออกจากกลุ่ม", () -> act.tabs.removeFromGroup(group, tab));
-        add(page, "ปิดแท็บนี้", () -> {
+        Menu page = m.addSubMenu(act.getString(R.string.menu_page));
+        add(page, act.getString(R.string.menu_share), this::share);
+        add(page, desktop ? act.getString(R.string.menu_desktop_on) : act.getString(R.string.menu_desktop), this::toggleDesktop);
+        if (group == null) add(page, act.getString(R.string.add_to_group), () -> act.switcher.chooseGroupFor(tab));
+        else add(page, act.getString(R.string.menu_remove_from_group), () -> act.tabs.removeFromGroup(group, tab));
+        add(page, act.getString(R.string.menu_close_tab), () -> {
             if (act.tabs.allTabs().contains(tab)) act.tabs.closeTab(tab);
         });
-        add(page, "หน้าแรก", () -> act.web.loadUrl(HOME));
+        add(page, act.getString(R.string.menu_home), () -> act.web.loadUrl(HOME));
 
-        Menu ads = m.addSubMenu("โฆษณา / บล็อก ›");
-        add(ads, "เอาสิ่งที่บังจอออก", () -> act.web.evaluateJavascript(act.scripts.uncoverAll,
-                n -> act.toast("0".equals(n) ? "ไม่เจออะไรบังจอ" : "เอาออกแล้ว " + n + " ชิ้น")));
-        add(ads, "แตะเลือกโฆษณาที่จะซ่อน", act.picker::startPicker);
+        Menu ads = m.addSubMenu(act.getString(R.string.menu_ads));
+        add(ads, act.getString(R.string.menu_uncover), () -> act.web.evaluateJavascript(act.scripts.uncoverAll,
+                n -> act.toast("0".equals(n) ? act.getString(R.string.uncover_none) : act.getString(R.string.uncover_done, n))));
+        add(ads, act.getString(R.string.menu_pick_ad), act.picker::startPicker);
         int hidden = act.hider.hiddenFor(act.web.getUrl()).length();
-        if (hidden > 0) add(ads, "โฆษณาที่ซ่อนในเว็บนี้ (" + hidden + ")", act.hider::showHidden);
-        add(ads, "เว็บที่หน้านี้โหลด (หาตัวโฆษณา)", act.blockDialogs::showRequested);
-        add(ads, "เว็บที่บล็อกไว้", act.blockDialogs::showBlocked);
+        if (hidden > 0) add(ads, act.getString(R.string.menu_hidden, hidden), act.hider::showHidden);
+        add(ads, act.getString(R.string.menu_requested), act.blockDialogs::showRequested);
+        add(ads, act.getString(R.string.blocked_title), act.blockDialogs::showBlocked);
 
-        Menu settings = m.addSubMenu("ตั้งค่า ›");
-        add(settings, "โหมดมืด", this::chooseDark);
-        add(settings, "ค้นหาภาพตอนดูวิดีโอ", act.full::chooseVideoSearch);
-        add(settings, "เช็กอัปเดต (build " + act.updater.installedVersion() + ")", () -> act.updater.checkUpdate(true));
+        Menu settings = m.addSubMenu(act.getString(R.string.menu_settings));
+        add(settings, act.getString(R.string.dark_mode), this::chooseDark);
+        add(settings, act.getString(R.string.menu_video_search), act.full::chooseVideoSearch);
+        add(settings, act.getString(R.string.menu_check_update, act.updater.installedVersion()), () -> act.updater.checkUpdate(true));
         p.show();
     }
 
@@ -174,17 +174,17 @@ final class Menus {
             names[i] = n.isEmpty() || n.equalsIgnoreCase(LANGS[i]) ? LANGS[i] : n + " (" + LANGS[i] + ")";
         }
         new AlertDialog.Builder(act)
-                .setTitle("แปลหน้านี้เป็น")
+                .setTitle(R.string.translate_title)
                 .setItems(names, (d, i) -> act.guard.appLoad(act.web, "https://translate.google.com/translate?sl=auto&tl="
                         + LANGS[i] + "&u=" + Uri.encode(url)))
-                .setNegativeButton("ยกเลิก", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
     private void chooseDark() {
         new AlertDialog.Builder(act)
-                .setTitle("โหมดมืด")
-                .setSingleChoiceItems(new String[]{"ตามระบบ", "เปิด", "ปิด"}, act.prefs.getInt("dark", 0), (d, i) -> {
+                .setTitle(R.string.dark_mode)
+                .setSingleChoiceItems(new String[]{act.getString(R.string.dark_system), act.getString(R.string.dark_on), act.getString(R.string.dark_off)}, act.prefs.getInt("dark", 0), (d, i) -> {
                     act.prefs.edit().putInt("dark", i).apply();
                     d.dismiss();
                     act.recreate(); // onPause saves the open tabs first
@@ -204,11 +204,11 @@ final class Menus {
 
     private void share() {
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, act.web.getUrl());
-        act.startActivity(Intent.createChooser(i, "แชร์ลิงก์"));
+        act.startActivity(Intent.createChooser(i, act.getString(R.string.share_title)));
     }
 
     private void copy(String text) {
         ((ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("link", text));
-        act.toast("คัดลอกแล้ว");
+        act.toast(R.string.copied);
     }
 }

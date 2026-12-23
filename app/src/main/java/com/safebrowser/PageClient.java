@@ -31,14 +31,14 @@ final class PageClient extends WebViewClient {
         if (tab == null) return true; // a WebView on its way out (see discard): it goes nowhere
         if (act.images.lensExactTab(view, to.toString())) return true;
         if (!isWeb(to)) {
-            act.blocked("ลิงก์เปิดแอปอื่น (" + to.getScheme() + ":)");
+            act.blocked(act.getString(R.string.blocked_app_link, to.getScheme()));
             act.guard.appLoads.remove(view);
             act.guard.leaveIfUntouched(tab);
             return true;
         }
         // redirects are only stopped for sites on the user's blacklist
         if (act.blocker.isUserBlocked(to.getHost())) {
-            act.blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(to.getHost()) + ")");
+            act.blocked(act.getString(R.string.blocked_user_site, baseDomain(to.getHost())));
             act.guard.appLoads.remove(view);
             act.guard.leaveIfUntouched(tab);
             return true;
@@ -87,7 +87,7 @@ final class PageClient extends WebViewClient {
     public void onSafeBrowsingHit(WebView view, WebResourceRequest req, int threat, SafeBrowsingResponse cb) {
         // false: don't send Google a report about this visit
         cb.backToSafety(false);
-        act.blocked("เว็บอันตรายตาม Google Safe Browsing (" + req.getUrl().getHost() + ")");
+        act.blocked(act.getString(R.string.blocked_unsafe, req.getUrl().getHost()));
         if (act.guard.pending.containsKey(view)) act.guard.drop(view);
         else act.guard.leaveIfUntouched(act.tabs.tabOf.get(view)); // a popup tab nobody touched has nothing safe to go back to
     }

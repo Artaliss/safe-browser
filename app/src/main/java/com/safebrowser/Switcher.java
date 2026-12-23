@@ -44,7 +44,6 @@ final class Switcher {
         this.act = act;
     }
 
-    private static final String[] GROUP_COLOR_NAMES = {"เทา", "น้ำเงิน", "แดง", "เหลือง", "เขียว", "ชมพู", "ม่วง", "ฟ้า", "ส้ม"};
     private static final int BLUE = 0xFF1A73E8;
     private Button tabCount;
     View panel; // the switcher
@@ -59,10 +58,10 @@ final class Switcher {
 
     private void confirmCloseAll() {
         new AlertDialog.Builder(act)
-                .setTitle("ปิดแท็บทั้งหมด " + act.tabs.allTabs().size() + " แท็บ?")
-                .setMessage("ปิดแล้วเปิดคืนไม่ได้")
-                .setPositiveButton("ปิดทั้งหมด", (d, w) -> act.tabs.closeAllTabs())
-                .setNegativeButton("ยกเลิก", null)
+                .setTitle(act.getString(R.string.close_all_ask, act.tabs.allTabs().size()))
+                .setMessage(R.string.close_all_note)
+                .setPositiveButton(R.string.close_all_confirm, (d, w) -> act.tabs.closeAllTabs())
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
@@ -75,7 +74,7 @@ final class Switcher {
             picked.addAll(Tabs.tabsOf(e));
         }
         if (picked.size() < 2) {
-            act.toast("เลือกอย่างน้อย 2 แท็บ");
+            act.toast(R.string.group_pick_two);
             return;
         }
         act.tabs.entries.removeAll(selected);
@@ -83,7 +82,7 @@ final class Switcher {
         g.tabs.addAll(picked);
         act.tabs.entries.add(Math.min(at, act.tabs.entries.size()), g);
         setSelecting(false);
-        act.toast("จัด " + picked.size() + " แท็บเป็นกลุ่มแล้ว");
+        act.toast(act.getString(R.string.group_made, picked.size()));
     }
 
     // t is the tab the menu was opened for; a popup that lands meanwhile becomes cur instead
@@ -91,10 +90,10 @@ final class Switcher {
         List<Group> groups = new ArrayList<>();
         for (Object e : act.tabs.entries) if (e instanceof Group) groups.add((Group) e);
         CharSequence[] names = new CharSequence[groups.size() + 1];
-        names[0] = "＋ กลุ่มใหม่";
-        for (int i = 0; i < groups.size(); i++) names[i + 1] = dotted(Tabs.groupTitle(groups.get(i)), groups.get(i).color);
+        names[0] = act.getString(R.string.group_new);
+        for (int i = 0; i < groups.size(); i++) names[i + 1] = dotted(act.tabs.groupTitle(groups.get(i)), groups.get(i).color);
         new AlertDialog.Builder(act)
-                .setTitle("เพิ่มแท็บลงในกลุ่ม")
+                .setTitle(R.string.add_to_group)
                 .setItems(names, (d, i) -> {
                     if (!act.tabs.entries.contains(t)) return; // closed, or put in a group, since the dialog opened
                     if (i == 0) act.tabs.ensureGroup(t);
@@ -104,15 +103,16 @@ final class Switcher {
                         updateTabUi();
                     }
                 })
-                .setNegativeButton("ยกเลิก", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
     private void chooseColor(Group g) {
         CharSequence[] names = new CharSequence[Group.COLORS.length];
-        for (int i = 0; i < names.length; i++) names[i] = dotted(GROUP_COLOR_NAMES[i], Group.COLORS[i]);
+        String[] colorNames = act.getResources().getStringArray(R.array.group_colors); // in the order of Group.COLORS
+        for (int i = 0; i < names.length; i++) names[i] = dotted(colorNames[i], Group.COLORS[i]);
         new AlertDialog.Builder(act)
-                .setTitle("สีของกลุ่ม")
+                .setTitle(R.string.group_color)
                 .setItems(names, (d, i) -> {
                     g.color = Group.COLORS[i];
                     updateTabUi();
@@ -158,12 +158,12 @@ final class Switcher {
         groupSelected.setOnClickListener(v -> groupSelected());
         act.findViewById(R.id.switchermenu).setOnClickListener(v -> {
             PopupMenu p = new PopupMenu(act, v);
-            if (selecting) Menus.add(p.getMenu(), "ยกเลิกการเลือก", () -> setSelecting(false));
-            else Menus.add(p.getMenu(), "จัดกลุ่มแท็บ", () -> {
+            if (selecting) Menus.add(p.getMenu(), act.getString(R.string.select_cancel), () -> setSelecting(false));
+            else Menus.add(p.getMenu(), act.getString(R.string.select_title), () -> {
                 setSelecting(true);
-                act.toast("แตะเลือกแท็บที่จะรวมกลุ่ม แล้วกด \"จัดกลุ่ม\" ด้านบน");
+                act.toast(R.string.select_hint);
             });
-            Menus.add(p.getMenu(), "ปิดแท็บทั้งหมด", this::confirmCloseAll);
+            Menus.add(p.getMenu(), act.getString(R.string.close_all), this::confirmCloseAll);
             p.show();
         });
 
@@ -185,13 +185,13 @@ final class Switcher {
         act.findViewById(R.id.groupmenu).setOnClickListener(v -> {
             Group g = openGroup;
             PopupMenu p = new PopupMenu(act, v);
-            Menus.add(p.getMenu(), "เปลี่ยนชื่อกลุ่ม", () -> {
+            Menus.add(p.getMenu(), act.getString(R.string.group_rename), () -> {
                 groupName.requestFocus();
                 ((InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(groupName, 0);
             });
-            Menus.add(p.getMenu(), "เปลี่ยนสี", () -> chooseColor(g));
-            Menus.add(p.getMenu(), "ยกเลิกการจัดกลุ่ม", () -> act.tabs.ungroup(g));
-            Menus.add(p.getMenu(), "ปิดกลุ่ม", () -> {
+            Menus.add(p.getMenu(), act.getString(R.string.group_recolor), () -> chooseColor(g));
+            Menus.add(p.getMenu(), act.getString(R.string.group_ungroup), () -> act.tabs.ungroup(g));
+            Menus.add(p.getMenu(), act.getString(R.string.group_close), () -> {
                 closeGroupSheet();
                 if (act.tabs.entries.contains(g)) act.tabs.closeEntry(g); // an ungrouped group still lists its old tabs
             });
@@ -257,11 +257,11 @@ final class Switcher {
         int total = act.tabs.allTabs().size();
         tabCount.setText(String.valueOf(total));
         selected.retainAll(act.tabs.entries);
-        switcherTitle.setText(selecting ? "เลือกแล้ว " + selected.size() : "แท็บ " + total);
+        switcherTitle.setText(selecting ? act.getString(R.string.selected_count, selected.size()) : act.getString(R.string.tab_count_title, total));
         groupSelected.setVisibility(selecting ? View.VISIBLE : View.GONE);
         if (openGroup != null && !act.tabs.entries.contains(openGroup)) dropGroupSheet();
         if (openGroup != null) {
-            groupName.setHint(openGroup.tabs.size() + " แท็บ");
+            groupName.setHint(act.getString(R.string.group_tab_count, openGroup.tabs.size()));
             groupDot.setBackground(circle(openGroup.color));
         }
         refreshCards();
@@ -351,7 +351,7 @@ final class Switcher {
         boolean picking = selecting && !inSheet;
         List<Tab> ts = Tabs.tabsOf(entry);
         k.append(picking).append(picking && selected.contains(entry)).append(ts.contains(act.cur));
-        if (entry instanceof Group) k.append(((Group) entry).color).append('|').append(Tabs.groupTitle((Group) entry)).append('|').append(ts.size());
+        if (entry instanceof Group) k.append(((Group) entry).color).append('|').append(act.tabs.groupTitle((Group) entry)).append('|').append(ts.size());
         else k.append('|').append(act.tabs.titleOf((Tab) entry));
         for (int i = 0; i < Math.min(4, ts.size()); i++) k.append('|').append(thumbs.version(ts.get(i).id)).append(siteName(ts.get(i)));
         return k.toString();
@@ -417,7 +417,7 @@ final class Switcher {
             mosaic.setVisibility(isGroup ? View.VISIBLE : View.GONE);
             if (isGroup) {
                 Group g = (Group) entry;
-                title.setText(Tabs.groupTitle(g));
+                title.setText(act.tabs.groupTitle(g));
                 dotBack.setColor(g.color);
                 for (int i = 0; i < 4; i++) {
                     boolean has = i < ts.size() && !(i == 3 && ts.size() > 4);
@@ -683,7 +683,7 @@ final class Switcher {
             int to = hover == null ? -1 : rv.getChildAdapterPosition(hover);
             if (to >= 0 && to != from && to < shown.size()) {
                 act.tabs.mergeEntries(shown.get(from), shown.get(to));
-                act.toast("รวมเป็นกลุ่มแล้ว แตะการ์ดกลุ่มเพื่อตั้งชื่อ");
+                act.toast(R.string.group_dropped);
             }
         }
     }

@@ -86,18 +86,18 @@ final class Hider {
         String[] rules = new String[a.length()];
         for (int i = 0; i < rules.length; i++) rules[i] = a.optString(i);
         new AlertDialog.Builder(act)
-                .setTitle("โฆษณาที่ซ่อนใน " + siteOf(url))
+                .setTitle(act.getString(R.string.hidden_title, siteOf(url)))
                 .setItems(rules, (d, i) -> {
                     a.remove(i);
                     setHiddenFor(url, a);
                     applyHidden(act.web, url);
-                    act.toast("เลิกซ่อนแล้ว");
+                    act.toast(R.string.hidden_shown);
                 })
-                .setNeutralButton("เลิกซ่อนทั้งหมด", (d, i) -> {
+                .setNeutralButton(R.string.hidden_show_all, (d, i) -> {
                     setHiddenFor(url, new JSONArray());
                     applyHidden(act.web, url);
                 })
-                .setNegativeButton("ปิด", null)
+                .setNegativeButton(R.string.close, null)
                 .show();
     }
 }

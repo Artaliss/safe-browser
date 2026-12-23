@@ -50,7 +50,7 @@ final class Updater {
     void checkUpdate(boolean manual) {
         // a debug build is a change being tried out; the release would install over it
         if ((act.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            if (manual) act.toast("บิลด์ทดสอบไม่เช็กอัปเดต");
+            if (manual) act.toast(R.string.update_debug);
             return;
         }
         act.prefs.edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply();
@@ -73,25 +73,25 @@ final class Updater {
                     JSONObject a = assets.getJSONObject(i);
                     if (UPDATE_APK.equals(a.optString("name"))) found = a.getString("browser_download_url");
                 }
-                if (found == null) throw new IOException("รีลีสล่าสุดไม่มีไฟล์ " + UPDATE_APK);
+                if (found == null) throw new IOException(act.getString(R.string.update_no_apk, UPDATE_APK));
                 String apk = found;
                 String notes = rel.optString("body");
                 act.onUi(() -> {
                     if (latest > installedVersion() && apk.startsWith(DOWNLOAD_PREFIX)) offerUpdate(latest, apk, notes);
-                    else if (manual) act.toast("เป็นเวอร์ชันล่าสุดแล้ว (build " + installedVersion() + ")");
+                    else if (manual) act.toast(act.getString(R.string.update_latest, installedVersion()));
                 });
             } catch (IOException | JSONException | RuntimeException e) {
-                if (manual) act.onUi(() -> act.toast("เช็กอัปเดตไม่ได้: " + e.getMessage()));
+                if (manual) act.onUi(() -> act.toast(act.getString(R.string.update_check_failed, e.getMessage())));
             }
         }).start();
     }
 
     private void offerUpdate(long build, String apk, String notes) {
         new AlertDialog.Builder(act)
-                .setTitle("มีเวอร์ชันใหม่ (build " + build + ")")
-                .setMessage(notes.isEmpty() ? "อัปเดตเลยไหม" : notes)
-                .setPositiveButton("อัปเดต", (d, w) -> downloadUpdate(build, apk))
-                .setNegativeButton("ไว้ทีหลัง", null)
+                .setTitle(act.getString(R.string.update_available, build))
+                .setMessage(notes.isEmpty() ? act.getString(R.string.update_ask) : notes)
+                .setPositiveButton(R.string.update, (d, w) -> downloadUpdate(build, apk))
+                .setNegativeButton(R.string.update_later, null)
                 .show();
     }
 
@@ -107,9 +107,9 @@ final class Updater {
                 .setDestinationInExternalFilesDir(act, Environment.DIRECTORY_DOWNLOADS, "SafeBrowser-" + build + ".apk"));
         act.prefs.edit().putLong("updateId", id).putLong("updateBuild", build).apply();
         new AlertDialog.Builder(act)
-                .setTitle("กำลังโหลดอัปเดต")
-                .setMessage("โหลดเสร็จแล้วจะมีแจ้งเตือน แตะแจ้งเตือนนั้นเพื่อติดตั้ง ถ้าไฟล์ที่ได้ไม่ใช่อัปเดตของแอปนี้ แอปจะลบทิ้งให้")
-                .setPositiveButton("ตกลง", null)
+                .setTitle(R.string.update_downloading)
+                .setMessage(R.string.update_downloading_note)
+                .setPositiveButton(R.string.ok, null)
                 .show();
     }
 }

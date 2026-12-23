@@ -41,11 +41,11 @@ final class Library {
         if (i >= 0) b.remove(i);
         else b.put(new JSONArray().put(String.valueOf(act.web.getTitle())).put(url));
         act.save("bookmarks", b);
-        act.toast(i >= 0 ? "ลบบุ๊กมาร์กแล้ว" : "เพิ่มบุ๊กมาร์กแล้ว");
+        act.toast(i >= 0 ? act.getString(R.string.bookmark_removed) : act.getString(R.string.bookmark_added));
     }
 
     void showBookmarks() {
-        showList("บุ๊กมาร์ก", act.load("bookmarks"), false, null, null);
+        showList(act.getString(R.string.bookmarks), act.load("bookmarks"), false, null, null);
     }
 
     History history() {
@@ -68,7 +68,7 @@ final class Library {
             List<History.Visit> all = h.all();
             for (int i = all.size() - 1; i >= 0; i--) {
                 History.Visit v = all.get(i);
-                String day = v.time == 0 ? "ก่อนหน้านี้" : dayLabel(v.time, dayFmt);
+                String day = v.time == 0 ? act.getString(R.string.history_earlier) : dayLabel(v.time, dayFmt);
                 if (!day.equals(lastDay)) rows.add(lastDay = day);
                 rows.add(v);
             }
@@ -134,7 +134,7 @@ final class Library {
                     fill.run();
                     notifyDataSetChanged(); // a day heading may go with the card
                     if (rows.isEmpty()) dlg[0].dismiss();
-                    act.toast("ลบออกจากประวัติแล้ว");
+                    act.toast(R.string.history_removed);
                     return true;
                 });
                 return holder[0] = new RecyclerView.ViewHolder(card) {
@@ -160,20 +160,19 @@ final class Library {
                 ((TextView) card.getChildAt(1)).setText((v.time == 0 ? "" : timeFmt.format(new java.util.Date(v.time)) + "  ·  ") + (host == null ? v.url : host));
             }
         });
-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("ประวัติ").setNegativeButton("ปิด", null)
-                .setNeutralButton("ล้างข้อมูลทั้งหมด", (x, y) -> confirmClearData());
-        if (rows.isEmpty()) b.setMessage("ยังไม่มีรายการ");
+        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle(R.string.history).setNegativeButton(R.string.close, null)
+                .setNeutralButton(R.string.clear_data, (x, y) -> confirmClearData());
+        if (rows.isEmpty()) b.setMessage(R.string.list_empty);
         else b.setView(list);
         dlg[0] = b.show();
     }
 
     private void confirmClearData() {
         new AlertDialog.Builder(act)
-                .setTitle("ล้างข้อมูลทั้งหมด?")
-                .setMessage("ประวัติ คุกกี้ แคช และข้อมูลที่เว็บเก็บไว้ในเครื่องจะหายหมด ทุกเว็บที่ล็อกอินไว้จะออกจากระบบ "
-                        + "แท็บที่เปิดอยู่จะกดย้อนกลับไปหน้าก่อนๆ ไม่ได้ และรูปตัวอย่างของแท็บจะหายไปด้วย")
-                .setPositiveButton("ล้างเลย", (d, w) -> clearData())
-                .setNegativeButton("ยกเลิก", null)
+                .setTitle(R.string.clear_data_ask)
+                .setMessage(R.string.clear_data_note)
+                .setPositiveButton(R.string.clear_data_confirm, (d, w) -> clearData())
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
@@ -189,18 +188,18 @@ final class Library {
             if (t.view != null) t.view.clearHistory();
         }
         act.switcher.thumbs.clear();
-        act.toast("ล้างประวัติ คุกกี้ และแคชแล้ว");
+        act.toast(R.string.clear_data_done);
     }
 
-    private static String dayLabel(long t, java.text.DateFormat fmt) {
+    private String dayLabel(long t, java.text.DateFormat fmt) {
         java.util.Calendar c = java.util.Calendar.getInstance();
         c.set(java.util.Calendar.HOUR_OF_DAY, 0);
         c.set(java.util.Calendar.MINUTE, 0);
         c.set(java.util.Calendar.SECOND, 0);
         c.set(java.util.Calendar.MILLISECOND, 0);
         long today = c.getTimeInMillis();
-        if (t >= today) return "วันนี้";
-        if (t >= today - 86_400_000L) return "เมื่อวาน";
+        if (t >= today) return act.getString(R.string.today);
+        if (t >= today - 86_400_000L) return act.getString(R.string.yesterday);
         return fmt.format(new java.util.Date(t));
     }
 
@@ -213,8 +212,8 @@ final class Library {
             urls[i] = e.optString(1);
             names[i] = e.optString(0).isEmpty() ? urls[i] : e.optString(0);
         }
-        AlertDialog.Builder d = new AlertDialog.Builder(act).setTitle(title).setNegativeButton("ปิด", null);
-        if (n == 0) d.setMessage("ยังไม่มีรายการ");
+        AlertDialog.Builder d = new AlertDialog.Builder(act).setTitle(title).setNegativeButton(R.string.close, null);
+        if (n == 0) d.setMessage(R.string.list_empty);
         else d.setItems(names, (dlg, i) -> act.guard.appLoad(act.web, urls[i]));
         if (extra != null) d.setNeutralButton(extra, (dlg, i) -> extraAction.run());
         d.show();

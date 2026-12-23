@@ -38,31 +38,31 @@ final class Picker {
         bar.setBackgroundColor(0xEE202124);
         bar.setClickable(true);
         TextView hint = new TextView(act);
-        hint.setText("แตะโฆษณาที่จะซ่อน ถ้ากรอบเล็กไปให้กด \"ขยายกรอบ\"");
+        hint.setText(R.string.picker_hint);
         hint.setTextColor(0xFFFFFFFF);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), 0);
         bar.addView(hint);
         LinearLayout row = new LinearLayout(act);
         Button cancel = new Button(act), grow = new Button(act), hide = new Button(act);
-        cancel.setText("ยกเลิก");
-        grow.setText("ขยายกรอบ");
-        hide.setText("ซ่อน");
+        cancel.setText(R.string.cancel);
+        grow.setText(R.string.picker_wider);
+        hide.setText(R.string.picker_hide);
         cancel.setOnClickListener(v -> stopPicker());
         grow.setOnClickListener(v -> target.evaluateJavascript("window.__sbP&&__sbP.grow()", null));
         hide.setOnClickListener(v -> target.evaluateJavascript("window.__sbP?__sbP.sel():''", json -> {
             String sel = unquote(json);
             if (sel.isEmpty()) {
-                act.toast("แตะโฆษณาบนหน้าเว็บก่อน");
+                act.toast(R.string.picker_none);
                 return;
             }
             if (!act.hider.addHidden(target.getUrl(), sel)) {
-                act.toast("ซ่อนส่วนนี้ไม่ได้ ลองแตะเลือกใหม่");
+                act.toast(R.string.picker_failed);
                 return;
             }
             stopPicker();
             act.hider.applyHidden(target, target.getUrl());
-            act.toast("ซ่อนแล้ว เข้าเว็บนี้ครั้งหน้าก็จะไม่เห็นอีก");
+            act.toast(R.string.picker_done);
         }));
         for (Button b : new Button[]{cancel, grow, hide}) row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         bar.addView(row);

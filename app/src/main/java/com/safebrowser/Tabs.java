@@ -80,8 +80,8 @@ final class Tabs {
         return url == null || url.isEmpty() ? HOME : url;
     }
 
-    static String groupTitle(Group g) {
-        return g.name.isEmpty() ? g.tabs.size() + " แท็บ" : g.name;
+    String groupTitle(Group g) {
+        return g.name.isEmpty() ? act.getString(R.string.group_tab_count, g.tabs.size()) : g.name;
     }
 
     // first colour no open group uses yet, like Chrome

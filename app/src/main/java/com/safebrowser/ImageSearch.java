@@ -52,8 +52,8 @@ final class ImageSearch {
 
     void chooseImageSearch() {
         new AlertDialog.Builder(act)
-                .setTitle("ค้นหาด้วยรูป")
-                .setItems(new String[]{"ครอปจากหน้าเว็บนี้", "อัปโหลดรูปจากเครื่อง"}, (d, i) -> {
+                .setTitle(R.string.image_search)
+                .setItems(new String[]{act.getString(R.string.image_crop), act.getString(R.string.image_upload)}, (d, i) -> {
                     if (i == 0) startCrop();
                     else pickImage();
                 })
@@ -65,7 +65,7 @@ final class ImageSearch {
             act.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
                     .addCategory(Intent.CATEGORY_OPENABLE), MainActivity.REQ_IMAGE);
         } catch (ActivityNotFoundException e) {
-            act.toast("ไม่มีแอปให้เลือกรูป");
+            act.toast(R.string.image_no_picker);
         }
     }
 
@@ -124,7 +124,7 @@ final class ImageSearch {
         layer.setBackgroundColor(0xFF000000);
         layer.setClickable(true);
         TextView hint = new TextView(act);
-        hint.setText("ลากกรอบรอบสิ่งที่อยากค้นหา");
+        hint.setText(R.string.image_crop_hint);
         hint.setTextColor(0xFFFFFFFF);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, Math.round(14 * d), 0, Math.round(14 * d));
@@ -132,8 +132,8 @@ final class ImageSearch {
         layer.addView(crop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout buttons = new LinearLayout(act);
         Button cancel = new Button(act), go = new Button(act);
-        cancel.setText("ยกเลิก");
-        go.setText("ค้นหา");
+        cancel.setText(R.string.cancel);
+        go.setText(R.string.image_crop_search);
         cancel.setOnClickListener(v -> closeCrop());
         go.setOnClickListener(v -> {
             Bitmap picked = crop.crop();
@@ -165,7 +165,7 @@ final class ImageSearch {
             Bitmap got = b;
             act.runOnUiThread(() -> {
                 if (act.isDestroyed()) return;
-                if (got == null) act.toast("เปิดรูปนี้ไม่ได้");
+                if (got == null) act.toast(R.string.image_open_failed);
                 else searchImage(got);
             });
         }).start();
@@ -174,7 +174,7 @@ final class ImageSearch {
     // Long-pressed image: fetch it ourselves (with the page's cookies) so the search gets the actual pixels,
     // which also works for images the search engine can't download on its own.
     void searchImageUrl(String imageUrl, String referer) {
-        act.toast("กำลังโหลดรูป");
+        act.toast(R.string.image_loading);
         String ua = act.web.getSettings().getUserAgentString();
         String cookie = CookieManager.getInstance().getCookie(imageUrl);
         Group g = act.tabs.groupOf(act.cur);
@@ -215,11 +215,11 @@ final class ImageSearch {
     // The picture is shrunk and encoded on a worker thread; the choice opens once that is done.
     private void searchImage(Bitmap b) {
         new AlertDialog.Builder(act)
-                .setTitle("ค้นหาด้วย")
+                .setTitle(R.string.image_search_with)
                 .setItems(new String[]{
-                        "Google Lens: ภาพที่ตรงกันเป๊ะ (หาที่มา)",
-                        "Google Lens: ภาพที่คล้ายกัน",
-                        "Bing: หน้าเว็บที่มีภาพนี้"}, (d, i) -> new Thread(() -> {
+                        act.getString(R.string.image_lens_exact),
+                        act.getString(R.string.image_lens_similar),
+                        act.getString(R.string.image_bing)}, (d, i) -> new Thread(() -> {
                     String b64 = jpegBase64(b);
                     act.runOnUiThread(() -> {
                         if (act.isDestroyed()) return;
@@ -227,7 +227,7 @@ final class ImageSearch {
                         else lensUpload(b64, i == 0);
                     });
                 }).start())
-                .setNegativeButton("ยกเลิก", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
@@ -243,7 +243,7 @@ final class ImageSearch {
     // field encoded_image. Lens redirects to its visual matches (udm=26); exact mode swaps that for udm=48.
     private void lensUpload(String b64, boolean exact) {
         String html = "<!doctype html><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:24px'>"
-                + "กำลังส่งรูปไปค้นหา…<form id=f method=post enctype='multipart/form-data' "
+                + act.getString(R.string.image_sending) + "<form id=f method=post enctype='multipart/form-data' "
                 + "action='https://lens.google.com/v3/upload?hl=th&st=" + System.currentTimeMillis() + "'>"
                 + "<input type=file name=encoded_image id=i hidden></form><script>"
                 + "var s=atob('" + b64 + "'),a=new Uint8Array(s.length);for(var k=0;k<s.length;k++)a[k]=s.charCodeAt(k);"

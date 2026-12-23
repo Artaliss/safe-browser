@@ -149,9 +149,9 @@ final class Guard {
         if ("about".equals(u.getScheme())) return true;
         String host = u.getHost();
         Verdict hop = RedirectRules.hop(isWeb(u), act.blocker.isUserBlocked(host), act.blocker.lists.isAd(host));
-        if (hop == Verdict.BLOCK_APP) act.blocked("ลิงก์เปิดแอปอื่น (" + u.getScheme() + ":)");
-        else if (hop == Verdict.BLOCK_USER) act.blocked("เว็บที่คุณบล็อกไว้ (" + baseDomain(host) + ")");
-        else if (hop == Verdict.BLOCK_AD) act.blocked("ลิงก์โฆษณา (" + baseDomain(host) + ")");
+        if (hop == Verdict.BLOCK_APP) act.blocked(act.getString(R.string.blocked_app_link, u.getScheme()));
+        else if (hop == Verdict.BLOCK_USER) act.blocked(act.getString(R.string.blocked_user_site, baseDomain(host)));
+        else if (hop == Verdict.BLOCK_AD) act.blocked(act.getString(R.string.blocked_ad_link, baseDomain(host)));
         else {
             // the link a popup opened with is the user's pick, if it is the link under the finger; where it
             // bounces after that is not
@@ -189,7 +189,7 @@ final class Guard {
             if (p.landed != null) settle(v, p);
             else if (tries > 1) capLater(v, p, tries - 1);
             else {
-                if (p.popup) act.toast("ลิงก์นี้โหลดไม่ขึ้น");
+                if (p.popup) act.toast(R.string.guard_link_failed);
                 discard(v);
             }
         }, 5000);
@@ -211,14 +211,14 @@ final class Guard {
         }
         p.asking = true;
         p.dialog = redirectAsk = new AlertDialog.Builder(act)
-                .setTitle("ลิงก์นี้จะพาไป " + baseDomain(host))
+                .setTitle(act.getString(R.string.guard_jump_ask, baseDomain(host)))
                 .setMessage(url)
-                .setPositiveButton("ไป", (d, i) -> land(v, p))
-                .setNeutralButton("บล็อก", (d, i) -> {
+                .setPositiveButton(R.string.guard_go, (d, i) -> land(v, p))
+                .setNeutralButton(R.string.block, (d, i) -> {
                     act.blocker.blockSite(host);
                     drop(v);
                 })
-                .setNegativeButton("ไม่ไป", (d, i) -> drop(v))
+                .setNegativeButton(R.string.guard_stay, (d, i) -> drop(v))
                 .setOnCancelListener(d -> drop(v))
                 .show();
     }
@@ -240,7 +240,7 @@ final class Guard {
             // the check ran a while; if the user went to another page or back in the meantime, stay there
             // (same place in history and same site: a page that only rewrote its address with replaceState still counts)
             if (o.copyBackForwardList().getCurrentIndex() != p.openerIndex || !siteOf(o.getUrl()).equals(siteOf(p.openerUrl))) {
-                act.toast("หน้าเว็บเปลี่ยนไปแล้ว เลยไม่พาไป");
+                act.toast(R.string.guard_page_moved);
                 return;
             }
             untouched.remove(p.opener);
@@ -334,7 +334,7 @@ final class Guard {
         String host = Uri.parse(url).getHost();
         Verdict next = RedirectRules.afterPost(act.blocker.isUserBlocked(host), act.blocker.lists.isAd(host), act.fingers.fingerOn(tab, now.site), asking());
         if (next == Verdict.BLOCK_USER || next == Verdict.BLOCK_AD) { // the request itself got an empty page (shouldInterceptRequest)
-            act.blocked((next == Verdict.BLOCK_USER ? "เว็บที่คุณบล็อกไว้ (" : "ลิงก์โฆษณา (") + baseDomain(host) + ")");
+            act.blocked(next == Verdict.BLOCK_USER ? act.getString(R.string.blocked_user_site, baseDomain(host)) : act.getString(R.string.blocked_ad_link, baseDomain(host)));
             undoPost(view, tab, now.index);
             return;
         }
@@ -344,14 +344,14 @@ final class Guard {
             return;
         }
         redirectAsk = new AlertDialog.Builder(act)
-                .setTitle("หน้าเว็บส่งข้อมูลแล้วพาไป " + now.site)
-                .setMessage("ถ้ากำลังจ่ายเงิน ยืนยันบัตร หรือล็อกอินอยู่ กดไปต่อ ถ้าไม่ได้ตั้งใจมาที่นี่ กดไม่ไปเพื่อกลับหน้าเดิม\n\n" + url)
-                .setPositiveButton("ไปต่อ", null)
-                .setNeutralButton("บล็อก", (d, i) -> {
+                .setTitle(act.getString(R.string.guard_post_ask, now.site))
+                .setMessage(act.getString(R.string.guard_post_note, url))
+                .setPositiveButton(R.string.guard_continue, null)
+                .setNeutralButton(R.string.block, (d, i) -> {
                     act.blocker.blockSite(host);
                     undoPost(view, tab, now.index);
                 })
-                .setNegativeButton("ไม่ไป", (d, i) -> undoPost(view, tab, now.index))
+                .setNegativeButton(R.string.guard_stay, (d, i) -> undoPost(view, tab, now.index))
                 .setOnCancelListener(d -> undoPost(view, tab, now.index))
                 .show();
     }
