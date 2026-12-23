@@ -230,6 +230,8 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null); // settle and cap checks, restTabs, closing untouched popups
         if (guard.redirectAsk != null && guard.redirectAsk.isShowing()) guard.redirectAsk.dismiss();
+        address.hideSuggestions();
+        settings.close();
         full.exitFullscreen();
         for (Tab t : tabs.allTabs()) tabs.dropView(t);
         // hidden popups and jump checks, plus any WebView discard() queued for destroying on the handler emptied above

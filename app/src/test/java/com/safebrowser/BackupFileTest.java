@@ -167,4 +167,29 @@ public class BackupFileTest {
         assertNull(BackupFile.host(null));
         assertNull(BackupFile.host(12));
     }
+
+    @Test public void importableRules() {
+        assertTrue(BackupFile.importable(".ad-box"));
+        assertTrue(BackupFile.importable("div[data-ad=\"top\"] > a:nth-child(2)"));
+        assertTrue(BackupFile.importable(".md\\:hidden"));
+        // the whole page
+        assertFalse(BackupFile.importable("*"));
+        assertFalse(BackupFile.importable("BODY"));
+        assertFalse(BackupFile.importable("html > body"));
+        // a comment, string or bracket left open swallows the rules after it
+        assertFalse(BackupFile.importable(".a/*"));
+        assertFalse(BackupFile.importable("[title=\"x]"));
+        assertFalse(BackupFile.importable("a[href"));
+        assertFalse(BackupFile.importable(":not(.a"));
+        assertFalse(BackupFile.importable(".a\\"));
+    }
+
+    // nested lists where tabs should be hold no tab (a file nested thousands deep overflows the parser's stack,
+    // which Backup.load catches on its io thread)
+    @Test public void nestedJunkHoldsNoTab() {
+        StringBuilder deep = new StringBuilder(HEAD + "\"tabs\": ");
+        for (int i = 0; i < 200; i++) deep.append('[');
+        for (int i = 0; i < 200; i++) deep.append(']');
+        assertEquals(BackupFile.BadFile.EMPTY, why(deep.append('}').toString()));
+    }
 }

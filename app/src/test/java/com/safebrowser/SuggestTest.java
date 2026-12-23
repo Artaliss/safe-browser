@@ -136,4 +136,12 @@ public class SuggestTest {
         e.last = 0; // a visit saved before times were kept counts as old
         assertEquals(20, Suggest.frecency(e, NOW), 0);
     }
+
+    // a scheme or www. on its own is not a word, so it can't match everything
+    @Test public void aSchemeAloneMatchesNothing() {
+        List<Suggest.Entry> index = Suggest.index(none(), none(), visits("A", "https://a.example/", 1));
+        assertTrue(Suggest.rank(index, "https://", NOW, 8).isEmpty());
+        assertTrue(Suggest.rank(index, "www.", NOW, 8).isEmpty());
+        assertTrue(Suggest.rank(index, "/", NOW, 8).isEmpty());
+    }
 }

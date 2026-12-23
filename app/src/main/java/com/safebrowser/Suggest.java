@@ -100,7 +100,8 @@ final class Suggest {
     static String[] words(String typed) {
         String t = typed.trim().toLowerCase(Locale.ROOT);
         if (t.isEmpty()) return new String[0];
-        return bare(t).trim().split("\\s+");
+        String b = bare(t).trim(); // "https://" or "www." alone leaves nothing to match
+        return b.isEmpty() ? new String[0] : b.split("\\s+");
     }
 
     // How well the words fit: a URL that starts with a word scores highest, then a word that starts a part of

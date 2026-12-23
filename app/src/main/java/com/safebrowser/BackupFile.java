@@ -175,7 +175,7 @@ final class BackupFile {
                 Object sel = from.opt(i);
                 if (!(sel instanceof String)) continue;
                 String s = ((String) sel).trim();
-                if (s.isEmpty() || s.length() > MAX_SELECTOR || !HideRules.safeSelector(s)) continue;
+                if (!importable(s)) continue;
                 to.put(s);
                 count++;
             }
@@ -185,6 +185,26 @@ final class BackupFile {
             }
         }
         return out;
+    }
+
+    // A rule from a file needs more care than one the picker made: it must not hide a whole page, open a CSS
+    // comment or string that swallows the rules after it, or end in an escape.
+    static boolean importable(String s) {
+        if (s.isEmpty() || s.length() > MAX_SELECTOR || !HideRules.safeSelector(s)) return false;
+        if (s.contains("/*") || s.contains("*/") || s.endsWith("\\")) return false;
+        if (s.matches("(?i)\\*|html|body|:root|html\\s*>?\\s*body")) return false;
+        int dq = 0, sq = 0, square = 0, round = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\') i++; // an escaped character counts for nothing
+            else if (c == '"') dq++;
+            else if (c == '\'') sq++;
+            else if (c == '[') square++;
+            else if (c == ']') square--;
+            else if (c == '(') round++;
+            else if (c == ')') round--;
+        }
+        return dq % 2 == 0 && sq % 2 == 0 && square == 0 && round == 0;
     }
 
     static int countRules(JSONObject hidden) {

@@ -31,11 +31,13 @@ final class Backup {
 
     // far from MainActivity's own request codes, so other parts can add theirs
     static final int REQ_EXPORT = 41, REQ_IMPORT = 42;
-    private boolean withHistory; // the box ticked before the picker opened
+    // the box's last state; kept in prefs, since Android may end the app while the picker is open
+    private static final String WITH_HISTORY = "backupHistory";
 
     void askExport() {
         CheckBox box = new CheckBox(act);
         box.setText(R.string.backup_with_history);
+        box.setChecked(act.prefs.getBoolean(WITH_HISTORY, false));
         int p = Math.round(20 * act.getResources().getDisplayMetrics().density);
         FrameLayout wrap = new FrameLayout(act);
         wrap.setPadding(p, p / 2, p, 0);
@@ -45,7 +47,7 @@ final class Backup {
                 .setMessage(R.string.backup_export_note)
                 .setView(wrap)
                 .setPositiveButton(R.string.backup_pick_place, (d, w) -> {
-                    withHistory = box.isChecked();
+                    act.prefs.edit().putBoolean(WITH_HISTORY, box.isChecked()).apply();
                     String day = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new java.util.Date());
                     pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
                             .putExtra(Intent.EXTRA_TITLE, "safe-browser-" + day + ".json"), REQ_EXPORT);
@@ -83,7 +85,7 @@ final class Backup {
         d.tabs = SavedTabs.write(act.tabs.entries, act.tabs::urlOf, Tabs::pageTitle);
         d.tab = Math.max(0, act.tabs.allTabs().indexOf(act.cur));
         d.bookmarks = act.library.marks();
-        if (withHistory) d.history = new ArrayList<>(act.library.history().all());
+        if (act.prefs.getBoolean(WITH_HISTORY, false)) d.history = new ArrayList<>(act.library.history().all());
         d.blocked = new ArrayList<>(act.blocker.lists.mine);
         d.hidden = act.hider.hiddenRules();
         d.settings = new LinkedHashMap<>();
@@ -122,6 +124,8 @@ final class Backup {
                 problem = e.why == BackupFile.BadFile.TOO_NEW ? R.string.backup_too_new
                         : e.why == BackupFile.BadFile.EMPTY ? R.string.backup_empty
                         : e.why == BackupFile.BadFile.BROKEN ? R.string.backup_broken : R.string.backup_not_ours;
+            } catch (StackOverflowError e) { // org.json recurses once per [ or {, and a file can nest thousands deep
+                problem = R.string.backup_broken;
             } catch (IOException | RuntimeException e) {
                 problem = R.string.backup_read_failed;
             }
@@ -148,8 +152,13 @@ final class Backup {
         line(msg, R.string.history, d.history != null, act.library.history().all().size(), d.history == null ? "" : String.valueOf(d.history.size()));
         line(msg, R.string.blocked_title, d.blocked != null, act.blocker.lists.mine.size(), d.blocked == null ? "" : String.valueOf(d.blocked.size()));
         line(msg, R.string.backup_part_hidden, d.hidden != null, BackupFile.countRules(act.hider.hiddenRules()), String.valueOf(d.hiddenCount()));
-        if (d.settings != null) msg.append("• ").append(act.getString(R.string.backup_line_settings, String.valueOf(d.settings.size()))).append('\n');
-        else msg.append("• ").append(act.getString(R.string.backup_line_kept, act.getString(R.string.settings_title))).append('\n');
+        if (d.settings != null) {
+            msg.append("• ").append(act.getString(R.string.backup_line_settings, String.valueOf(d.settings.size()))).append('\n');
+            // where searches and new tabs would go from now on, so a file can't change them unseen
+            Object search = d.settings.get(Settings.SEARCH), home = d.settings.get(Settings.HOME);
+            if (search != null) value(msg, R.string.settings_search, Settings.engineName((String) search));
+            if (home != null) value(msg, R.string.settings_home, act.settings.homeName((String) home));
+        } else msg.append("• ").append(act.getString(R.string.backup_line_kept, act.getString(R.string.settings_title))).append('\n');
         msg.append('\n').append(act.getString(R.string.backup_no_undo));
         new AlertDialog.Builder(act)
                 .setTitle(R.string.backup_import_ask)
@@ -163,6 +172,10 @@ final class Backup {
         String name = act.getString(part);
         msg.append("• ").append(inFile ? act.getString(R.string.backup_line, name, String.valueOf(now), inFileCount)
                 : act.getString(R.string.backup_line_kept, name)).append('\n');
+    }
+
+    private void value(StringBuilder msg, int name, String value) {
+        msg.append("   ").append(act.getString(R.string.backup_line_value, act.getString(name), value)).append('\n');
     }
 
     private void apply(BackupFile.Data d) {

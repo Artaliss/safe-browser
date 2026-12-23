@@ -287,6 +287,7 @@
     <string name="backup_line">%1$s: ตอนนี้มี %2$s ในไฟล์มี %3$s</string>
     <string name="backup_line_kept">%1$s: ไฟล์นี้ไม่มี เลยคงของเดิมไว้</string>
     <string name="backup_line_settings">การตั้งค่า: ใช้ค่าจากไฟล์ %1$s ค่า</string>
+    <string name="backup_line_value">%1$s: %2$s</string>
     <string name="backup_tabs_groups">%1$s (%2$s กลุ่ม)</string>
     <string name="backup_part_tabs">แท็บ</string>
     <string name="backup_part_hidden">โฆษณาที่ซ่อนไว้</string>

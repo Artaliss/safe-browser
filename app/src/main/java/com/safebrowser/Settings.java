@@ -78,6 +78,14 @@ final class Settings {
         r.add(new Row(act.getString(title), summary, tap));
     }
 
+    private AlertDialog screen; // the one open, if any
+
+    // MainActivity.onDestroy: a dark mode change recreates the activity while this screen is open
+    void close() {
+        if (screen != null && screen.isShowing()) screen.dismiss();
+        screen = null;
+    }
+
     void show() {
         float d = act.getResources().getDisplayMetrics().density;
         int pad = Math.round(20 * d);
@@ -123,7 +131,7 @@ final class Settings {
         for (Runnable s : summaries) s.run();
         ScrollView scroll = new ScrollView(act);
         scroll.addView(list);
-        AlertDialog dlg = new AlertDialog.Builder(act).setTitle(R.string.settings_title).setView(scroll)
+        AlertDialog dlg = screen = new AlertDialog.Builder(act).setTitle(R.string.settings_title).setView(scroll)
                 .setNegativeButton(R.string.close, null).show();
         // back from a row's own dialog
         dlg.getWindow().getDecorView().getViewTreeObserver().addOnWindowFocusChangeListener(has -> {
@@ -147,9 +155,12 @@ final class Settings {
     }
 
     String searchName() {
-        String t = search();
-        int i = Arrays.asList(ENGINES).indexOf(t);
-        return i >= 0 ? ENGINE_NAMES[i] : hostOf(t);
+        return engineName(search());
+    }
+
+    static String engineName(String template) {
+        int i = Arrays.asList(ENGINES).indexOf(template);
+        return i >= 0 ? ENGINE_NAMES[i] : hostOf(template);
     }
 
     private void chooseSearch() {
@@ -180,7 +191,10 @@ final class Settings {
     }
 
     private String homeName() {
-        String h = home();
+        return homeName(home());
+    }
+
+    String homeName(String h) {
         if (h.equals(Urls.DEFAULT_HOME)) return "Google";
         if (h.equals(Urls.BLANK)) return act.getString(R.string.settings_home_blank);
         return Suggest.bare(h);
