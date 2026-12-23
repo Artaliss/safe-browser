@@ -281,9 +281,16 @@ public class MainActivity extends Activity {
         findText = findViewById(R.id.findtext);
         findCount = findViewById(R.id.findcount);
         try (BufferedReader r = new BufferedReader(new InputStreamReader(getResources().openRawResource(R.raw.adhosts)))) {
-            for (String line; (line = r.readLine()) != null; ) if (!line.trim().isEmpty() && !line.startsWith("#")) adHosts.add(line.trim());
+            for (String line; (line = r.readLine()) != null; ) if (!line.trim().isEmpty() && !line.startsWith("#")) adHosts.add(PublicSuffix.normalize(line.trim()));
         } catch (IOException ignored) {
         }
+        if (psl == null) {
+            try (InputStream in = getResources().openRawResource(R.raw.public_suffix_list)) {
+                psl = PublicSuffix.load(in);
+            } catch (IOException ignored) {
+            }
+        }
+        migrateHosts();
         JSONArray mine = load("blocklist");
         for (int i = 0; i < mine.length(); i++) userBlocked.add(mine.optString(i));
 
@@ -2362,7 +2369,7 @@ public class MainActivity extends Activity {
     }
 
     private void blockHost(String host) {
-        userBlocked.add(host.toLowerCase());
+        userBlocked.add(PublicSuffix.normalize(host));
         saveBlocked();
         toast("บล็อก " + host + " แล้ว");
     }
@@ -2420,6 +2427,39 @@ public class MainActivity extends Activity {
         save("blocklist", a);
     }
 
+    // The block list and the hidden-ad rules are keyed by host and by site. Builds before the Public Suffix List
+    // saved some sites with their "www." (a block meant for abc.to was saved as www.abc.to) and kept upper case or
+    // a trailing dot. Runs again whenever the bundled list changes, since a new list can move where a site starts.
+    private void migrateHosts() {
+        String version = psl == null ? "" : psl.version;
+        if (version.equals(prefs.getString("pslVersion", null))) return;
+        JSONArray old = load("blocklist"), hosts = new JSONArray();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < old.length(); i++) {
+            String h = PublicSuffix.normalize(old.optString(i).trim());
+            if (h.startsWith("www.") && baseDomain(h).equals(h.substring(4))) h = h.substring(4);
+            if (!h.isEmpty() && seen.add(h)) hosts.put(h);
+        }
+        JSONObject rules = hiddenRules(), bySite = new JSONObject();
+        try {
+            for (java.util.Iterator<String> keys = rules.keys(); keys.hasNext(); ) {
+                String key = keys.next();
+                JSONArray from = rules.optJSONArray(key);
+                if (from == null) continue;
+                String site = baseDomain(key);
+                JSONArray to = bySite.optJSONArray(site);
+                if (to == null) bySite.put(site, to = new JSONArray());
+                Set<String> have = new HashSet<>();
+                for (int i = 0; i < to.length(); i++) have.add(to.optString(i));
+                for (int i = 0; i < from.length(); i++) if (have.add(from.optString(i))) to.put(from.optString(i));
+            }
+        } catch (JSONException e) {
+            bySite = rules;
+        }
+        prefs.edit().putString("blocklist", hosts.toString()).putString("hidden", bySite.toString())
+                .putString("pslVersion", version).apply();
+    }
+
     private void showBlocked() {
         String[] sites = userBlocked.toArray(new String[0]);
         java.util.Arrays.sort(sites);
@@ -2442,8 +2482,9 @@ public class MainActivity extends Activity {
                     .setView(in)
                     .setPositiveButton("บล็อก", (x, y) -> {
                         String t = in.getText().toString().trim();
-                        String h = Uri.parse(t.contains("://") ? t : "https://" + t).getHost();
-                        if (h == null || !h.contains(".")) toast("ชื่อเว็บไม่ถูกต้อง");
+                        // a name in Thai or another script is stored as punycode (xn--...), the form pages load it by
+                        String h = PublicSuffix.normalize(Uri.parse(t.contains("://") ? t : "https://" + t).getHost());
+                        if (h == null || !h.contains(".") || !h.matches("[a-z0-9._-]+")) toast("ชื่อเว็บไม่ถูกต้อง");
                         else blockSite(h);
                     })
                     .setNegativeButton("ยกเลิก", null)
@@ -2837,28 +2878,43 @@ public class MainActivity extends Activity {
 
     static boolean isAd(String host, Set<String> list) {
         if (host == null) return false;
-        for (String h = host.toLowerCase(); ; h = h.substring(h.indexOf('.') + 1)) {
+        // "popads.net." is the same host as "popads.net"; left as it is, its suffixes would match no entry
+        for (String h = PublicSuffix.normalize(host); ; h = h.substring(h.indexOf('.') + 1)) {
             if (list.contains(h)) return true;
             if (h.indexOf('.') < 0) return false;
         }
     }
 
+    // what follows "google." in each domain of https://www.google.com/supported_domains
+    private static final Set<String> GOOGLE_DOMAINS = new HashSet<>(java.util.Arrays.asList((
+            "com ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj com.bn com.bo "
+            + "com.br bs bt co.bw by com.bz ca cd cf cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm "
+            + "com.do dz com.ec ee com.eg es com.et fi com.fj fm fr ga ge gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr "
+            + "ht hu co.id ie co.il im co.in iq is it je com.jm jo co.jp co.ke com.kh ki kg co.kr com.kw kz la com.lb li lk "
+            + "co.ls lt lu lv com.ly co.ma md me mg mk ml com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni "
+            + "ne nl no com.np nr nu co.nz com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py com.qa ro ru "
+            + "rw com.sa com.sb sc se com.sg sh si sk com.sl sn so sm sr st com.sv td tg co.th com.tj tl tm tn to com.tr tt "
+            + "com.tw co.tz com.ua co.ug co.uk com.uy co.uz com.vc co.ve co.vi com.vn vu ws rs co.za co.zm co.zw cat").split(" ")));
+
+    // Google's own sites only; google.xyz.tv or google.github.io belong to someone else
     static boolean isGoogle(String host) {
-        return host != null && baseDomain(host).startsWith("google.");
+        String site = baseDomain(host);
+        return site != null && site.startsWith("google.") && GOOGLE_DOMAINS.contains(site.substring(7));
     }
 
     static boolean sameSite(String a, String b) {
         return a != null && b != null && baseDomain(a).equals(baseDomain(b));
     }
 
-    // shortcut: guesses the registrable domain (handles co.th / com.au style), swap for a public-suffix list if it misfires
+    // the Public Suffix List, read in onCreate; unit tests set it themselves
+    static volatile PublicSuffix psl;
+
+    // The registrable domain: news.sanook.co.th gives sanook.co.th, and a.github.io stays a.github.io because
+    // github.io hands out names to anyone. A host with none (an IP address, a bare suffix) stands for itself.
     static String baseDomain(String host) {
-        String[] p = host.toLowerCase().split("\\.");
-        int n = p.length;
-        if (n < 2) return host.toLowerCase();
-        int keep = (n >= 3 && p[n - 1].length() == 2 && p[n - 2].length() <= 3) ? 3 : 2;
-        StringBuilder sb = new StringBuilder();
-        for (int i = n - keep; i < n; i++) sb.append(i > n - keep ? "." : "").append(p[i]);
-        return sb.toString();
+        String h = PublicSuffix.normalize(host);
+        PublicSuffix list = psl;
+        String site = list == null || h == null ? null : list.registrable(h);
+        return site != null ? site : h;
     }
 }
