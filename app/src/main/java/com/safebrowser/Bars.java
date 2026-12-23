@@ -30,7 +30,7 @@ final class Bars {
     // Only window scrolling counts. Sites that scroll inside a div keep getScrollY() at 0, so the bars stay on those.
     void onPageScroll(WebView w, int y, int oldY) {
         int dy = y - oldY;
-        if (w != act.web || dy == 0 || act.customView != null || act.bar.hasFocus()) return;
+        if (w != act.web || dy == 0 || act.full.customView != null || act.bar.hasFocus()) return;
         // folding resizes the page, and at its bottom WebView then pulls the scroll back up; that isn't the reader
         if (android.os.SystemClock.uptimeMillis() < barsQuietUntil) {
             scrollRun = 0;

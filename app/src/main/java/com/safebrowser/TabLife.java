@@ -91,7 +91,7 @@ final class TabLife {
             sleepTab(t);
             return;
         }
-        act.exitFullscreen();
+        act.full.exitFullscreen();
         sleepTab(t);
         long now = android.os.SystemClock.uptimeMillis();
         // a death in the background is Android reclaiming memory, not the page, so it never counts as a repeat

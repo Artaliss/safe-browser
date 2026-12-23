@@ -284,7 +284,7 @@ final class Switcher {
     void snapshot(Tab t) {
         WebView w = t.view;
         if (act.life.inBackground || w == null || t.blank || t.held || w.getWidth() == 0 || w.getHeight() == 0 || !w.isAttachedToWindow()) return;
-        if (panel.getVisibility() == View.VISIBLE || act.customView != null || act.cropLayer != null) return; // they cover the page
+        if (panel.getVisibility() == View.VISIBLE || act.full.customView != null || act.images.cropLayer != null) return; // they cover the page
         int[] at = new int[2];
         w.getLocationInWindow(at);
         Rect src = new Rect(at[0], at[1], at[0] + w.getWidth(), at[1] + w.getHeight());

@@ -16,12 +16,6 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -29,16 +23,10 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
-import android.util.Base64;
 import android.view.ContextMenu;
-import android.view.GestureDetector;
-import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MotionEvent;
-import android.view.PixelCopy;
-import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -47,7 +35,6 @@ import android.webkit.CookieManager;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.SafeBrowsingResponse;
-import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -56,7 +43,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -78,10 +64,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -101,7 +85,6 @@ import java.util.function.Consumer;
 import static com.safebrowser.Hosts.baseDomain;
 import static com.safebrowser.Hosts.isGoogle;
 import static com.safebrowser.Hosts.isYouTube;
-import static com.safebrowser.Hosts.sameSite;
 import static com.safebrowser.Hosts.siteOf;
 import static com.safebrowser.Urls.HOME;
 import static com.safebrowser.Urls.isWeb;
@@ -109,11 +92,10 @@ import static com.safebrowser.Urls.toUrl;
 
 public class MainActivity extends Activity {
     private static final int REQ_FILE = 1;
-    private static final int REQ_IMAGE = 2;
+    static final int REQ_IMAGE = 2;
     Tab cur; // current tab
     WebView web; // cur's WebView; select() keeps the two in step
     FrameLayout frame;
-    private FrameLayout fullscreen;
     SwipeRefreshLayout pull;
     EditText bar;
     private EditText findText;
@@ -134,8 +116,6 @@ public class MainActivity extends Activity {
     boolean dark;
 
     private ValueCallback<Uri[]> fileCallback;
-    View customView;
-    View cropLayer;
 
     // The parts of the browser, each in a class of its own (see docs/ARCHITECTURE.md). A constructor only keeps
     // this activity; the work starts in onCreate.
@@ -149,9 +129,11 @@ public class MainActivity extends Activity {
     final Switcher switcher = new Switcher(this);
     final GroupStrip strip = new GroupStrip(this);
     final Bars bars = new Bars(this);
+    final ImageSearch images = new ImageSearch(this);
+    final Fullscreen full = new Fullscreen(this);
+    final Downloads downloads = new Downloads(this);
 
     final Handler ui = new Handler(Looper.getMainLooper());
-    private WebChromeClient.CustomViewCallback customCallback;
     // JavaScript dialogs per tab: how many since its page started, and the site the user silenced
     private final Map<Tab, Integer> dialogCount = new WeakHashMap<>();
     private final Map<Tab, String> mutedSite = new WeakHashMap<>();
@@ -177,7 +159,7 @@ public class MainActivity extends Activity {
             if (cur.blank) life.fill(cur); // the user asked to try again
             else web.reload();
         });
-        fullscreen = findViewById(R.id.fullscreen);
+        full.fullscreen = findViewById(R.id.fullscreen);
         bar = findViewById(R.id.bar);
         progress = findViewById(R.id.progress);
         findBar = findViewById(R.id.findbar);
@@ -458,7 +440,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         ui.removeCallbacksAndMessages(null); // settle and cap checks, restTabs, closing untouched popups
         if (guard.redirectAsk != null && guard.redirectAsk.isShowing()) guard.redirectAsk.dismiss();
-        exitFullscreen();
+        full.exitFullscreen();
         for (Tab t : tabs.allTabs()) tabs.dropView(t);
         // hidden popups and jump checks, plus any WebView discard() queued for destroying on the handler emptied above
         Set<WebView> left = new HashSet<>(guard.pending.keySet());
@@ -476,7 +458,7 @@ public class MainActivity extends Activity {
 
     // For work handed back from another thread. A dialog shown after this Activity is gone (recreate() for
     // dark mode, say) would crash the app, so the work is dropped then.
-    private void onUi(Runnable r) {
+    void onUi(Runnable r) {
         runOnUiThread(() -> {
             if (!isFinishing() && !isDestroyed()) r.run();
         });
@@ -540,7 +522,7 @@ public class MainActivity extends Activity {
                 if (p != null) return !guard.follow(view, p, to.toString(), req.isRedirect());
                 Tab tab = tabs.tabOf.get(view);
                 if (tab == null) return true; // a WebView on its way out (see discard): it goes nowhere
-                if (lensExactTab(view, to.toString())) return true;
+                if (images.lensExactTab(view, to.toString())) return true;
                 if (!isWeb(to)) {
                     blocked("ลิงก์เปิดแอปอื่น (" + to.getScheme() + ":)");
                     guard.appLoads.remove(view);
@@ -578,7 +560,7 @@ public class MainActivity extends Activity {
                     }
                     return;
                 }
-                if (lensExactTab(view, url)) {
+                if (images.lensExactTab(view, url)) {
                     view.stopLoading();
                     return;
                 }
@@ -681,15 +663,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onShowCustomView(View v, CustomViewCallback cb) {
-                customView = v;
-                customCallback = cb;
-                fullscreen.addView(v);
-                if (videoSearchMode() == VIDEO_SEARCH_BUTTON)
-                    fullscreen.addView(fullscreenSearchButton(), new FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
-                fullscreen.setVisibility(View.VISIBLE);
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                full.enterFullscreen(v, cb);
             }
 
             @Override
@@ -699,7 +673,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onHideCustomView() {
-                exitFullscreen();
+                full.exitFullscreen();
             }
 
             @Override
@@ -720,7 +694,7 @@ public class MainActivity extends Activity {
             // the page the download came from: the tab itself, or for a popup the tab that opened it
             Guard.Pending p = guard.pending.get(w);
             WebView from = p == null ? w : p.opener != null && p.opener.view != null ? p.opener.view : web;
-            confirmDownload(url, ua, disposition, mime, from == null ? null : from.getUrl());
+            downloads.confirmDownload(url, ua, disposition, mime, from == null ? null : from.getUrl());
             guard.appLoads.remove(w); // the load ended in a file, so no page will commit to end its trust
             if (guard.pending.containsKey(w)) guard.discard(w); // a popup that was only a download has nothing left to show
         });
@@ -804,41 +778,6 @@ public class MainActivity extends Activity {
         if (isYouTube(host)) view.evaluateJavascript(scripts.skipYtAds, null);
     }
 
-    // Characters that flip the direction of the text after them: "photo<RLO>gpj.apk" shows as "photokpa.jpg".
-    private static final String BIDI_CONTROLS = "[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]";
-
-    // page: the address of the page the file came from
-    private void confirmDownload(String url, String ua, String disposition, String mime, String page) {
-        Uri u = Uri.parse(url);
-        if (!isWeb(u)) {
-            toast("ดาวน์โหลดไฟล์แบบนี้ไม่ได้");
-            return;
-        }
-        String name = URLUtil.guessFileName(url, disposition, mime).replaceAll(BIDI_CONTROLS, "");
-        String lower = name.toLowerCase(Locale.ROOT);
-        // .apks, .xapk and .apkm are bundles that app-store installers unpack into an app
-        boolean apk = lower.endsWith(".apk") || lower.endsWith(".apks") || lower.endsWith(".xapk") || lower.endsWith(".apkm")
-                || "application/vnd.android.package-archive".equals(mime);
-        new AlertDialog.Builder(this)
-                .setTitle(apk ? "⚠ ไฟล์ติดตั้งแอป" : "ดาวน์โหลดไฟล์?")
-                .setMessage(name + "\nจาก " + u.getHost()
-                        + (apk ? "\n\nไฟล์แบบนี้ใช้ติดตั้งแอป ถ้าไม่ได้ตั้งใจโหลดเอง อย่าโหลด อาจเป็นไวรัส" : ""))
-                .setPositiveButton("ดาวน์โหลด", (d, w) -> {
-                    DownloadManager.Request r = new DownloadManager.Request(u);
-                    // a file from the page's own site may need its sign-in; one from any other site gets no cookies
-                    String cookie = page != null && sameSite(u.getHost(), Uri.parse(page).getHost())
-                            ? CookieManager.getInstance().getCookie(url) : null;
-                    if (cookie != null) r.addRequestHeader("Cookie", cookie);
-                    r.addRequestHeader("User-Agent", ua);
-                    r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                    r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-                    ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-                    toast("กำลังดาวน์โหลด " + name);
-                })
-                .setNegativeButton("ยกเลิก", null)
-                .show();
-    }
-
     @Override
     public void onCreateContextMenu(ContextMenu menu, View v, ContextMenu.ContextMenuInfo info) {
         WebView.HitTestResult h = ((WebView) v).getHitTestResult();
@@ -899,11 +838,11 @@ public class MainActivity extends Activity {
             names.add("เปิดรูปในแท็บใหม่");
             acts.add(() -> tabs.newTab(img, tabs.groupOf(cur), true));
             names.add("ค้นหาที่มาของรูปนี้");
-            acts.add(() -> searchImageUrl(img, web.getUrl()));
+            acts.add(() -> images.searchImageUrl(img, web.getUrl()));
             names.add("ค้นหารูปนี้ด้วย Yandex");
             acts.add(() -> tabs.newTab("https://yandex.com/images/search?rpt=imageview&url=" + Uri.encode(img)));
             names.add("ดาวน์โหลดรูป");
-            acts.add(() -> confirmDownload(img, web.getSettings().getUserAgentString(), null, null, web.getUrl()));
+            acts.add(() -> downloads.confirmDownload(img, web.getSettings().getUserAgentString(), null, null, web.getUrl()));
             if (l == null) {
                 names.add("คัดลอกที่อยู่รูป");
                 acts.add(() -> copy(img));
@@ -915,378 +854,10 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    // ---- search by image: find where a picture or video frame comes from ----
-
-    final Set<Tab> lensExact = new HashSet<>();
-
-    private void chooseImageSearch() {
-        new AlertDialog.Builder(this)
-                .setTitle("ค้นหาด้วยรูป")
-                .setItems(new String[]{"ครอปจากหน้าเว็บนี้", "อัปโหลดรูปจากเครื่อง"}, (d, i) -> {
-                    if (i == 0) startCrop();
-                    else pickImage();
-                })
-                .show();
-    }
-
-    private void pickImage() {
-        try {
-            startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
-                    .addCategory(Intent.CATEGORY_OPENABLE), REQ_IMAGE);
-        } catch (ActivityNotFoundException e) {
-            toast("ไม่มีแอปให้เลือกรูป");
-        }
-    }
-
-    private void startCrop() {
-        hideKeyboard(bar);
-        captureScreen(web, this::showCrop);
-    }
-
-    private static final int VIDEO_SEARCH_LONG_PRESS = 0, VIDEO_SEARCH_BUTTON = 1, VIDEO_SEARCH_OFF = 2;
-
-    private int videoSearchMode() {
-        return prefs.getInt("videoSearch", VIDEO_SEARCH_LONG_PRESS);
-    }
-
-    private void chooseVideoSearch() {
-        new AlertDialog.Builder(this)
-                .setTitle("ค้นหาภาพตอนดูวิดีโอเต็มจอ")
-                .setSingleChoiceItems(new String[]{"กดค้างที่จอ", "แสดงปุ่มมุมขวาบน", "ปิด"}, videoSearchMode(), (d, i) -> {
-                    prefs.edit().putInt("videoSearch", i).apply();
-                    d.dismiss();
-                })
-                .show();
-    }
-
-    // Watches touches on fullscreen video without consuming them, so the player's own controls keep working.
-    private GestureDetector videoGestures;
-
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (customView != null && cropLayer == null && videoSearchMode() == VIDEO_SEARCH_LONG_PRESS) {
-            if (videoGestures == null) videoGestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
-                @Override
-                public void onLongPress(MotionEvent e) {
-                    if (customView == null) return;
-                    fullscreen.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    captureScreen(customView, MainActivity.this::showCrop);
-                }
-            });
-            videoGestures.onTouchEvent(ev);
-        }
+        full.watchVideoTouch(ev);
         return super.dispatchTouchEvent(ev);
-    }
-
-    private Button fullscreenSearchButton() {
-        Button b = new Button(this);
-        b.setText("ค้นหาภาพนี้");
-        b.setTextColor(0xFFFFFFFF);
-        b.setBackground(box(0x99000000, 0x66FFFFFF, 1, 20));
-        b.setOnClickListener(v -> {
-            b.setVisibility(View.INVISIBLE); // keep the button itself out of the shot
-            fullscreen.postDelayed(() -> captureScreen(customView, shot -> {
-                b.setVisibility(View.VISIBLE);
-                showCrop(shot);
-            }), 80);
-        });
-        return b;
-    }
-
-    // Copies what is actually on screen. A software draw() of a WebView leaves playing video black,
-    // because video is composited on the GPU; PixelCopy reads the real frame instead.
-    private void captureScreen(View target, Consumer<Bitmap> done) {
-        if (target == null || target.getWidth() == 0 || target.getHeight() == 0) return;
-        Handler main = new Handler(Looper.getMainLooper());
-        SurfaceView surface = findSurface(target);
-        if (surface != null && surface.getHolder().getSurface().isValid() && surface.getWidth() > 0) {
-            // fullscreen players may render into their own SurfaceView, which a window copy can't see
-            Bitmap shot = Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), Bitmap.Config.ARGB_8888);
-            PixelCopy.request(surface, shot, r -> {
-                if (r == PixelCopy.SUCCESS) done.accept(shot);
-                else copyWindow(target, done, main);
-            }, main);
-        } else copyWindow(target, done, main);
-    }
-
-    private void copyWindow(View target, Consumer<Bitmap> done, Handler main) {
-        int[] at = new int[2];
-        target.getLocationInWindow(at);
-        Bitmap shot = Bitmap.createBitmap(target.getWidth(), target.getHeight(), Bitmap.Config.ARGB_8888);
-        PixelCopy.request(getWindow(), new Rect(at[0], at[1], at[0] + target.getWidth(), at[1] + target.getHeight()), shot, r -> {
-            if (r != PixelCopy.SUCCESS) {
-                Canvas c = new Canvas(shot);
-                c.translate(-target.getScrollX(), -target.getScrollY());
-                target.draw(c);
-            }
-            done.accept(shot);
-        }, main);
-    }
-
-    private static SurfaceView findSurface(View v) {
-        if (v instanceof SurfaceView) return (SurfaceView) v;
-        if (!(v instanceof ViewGroup)) return null;
-        for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
-            SurfaceView s = findSurface(((ViewGroup) v).getChildAt(i));
-            if (s != null) return s;
-        }
-        return null;
-    }
-
-    // Shows a frozen screenshot and lets the user drag a box over the part to search for.
-    private void showCrop(Bitmap shot) {
-        closeCrop();
-        float d = getResources().getDisplayMetrics().density;
-        CropView crop = new CropView(this, shot);
-        LinearLayout layer = new LinearLayout(this);
-        layer.setOrientation(LinearLayout.VERTICAL);
-        layer.setBackgroundColor(0xFF000000);
-        layer.setClickable(true);
-        TextView hint = new TextView(this);
-        hint.setText("ลากกรอบรอบสิ่งที่อยากค้นหา");
-        hint.setTextColor(0xFFFFFFFF);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, Math.round(14 * d), 0, Math.round(14 * d));
-        layer.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        layer.addView(crop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        LinearLayout buttons = new LinearLayout(this);
-        Button cancel = new Button(this), go = new Button(this);
-        cancel.setText("ยกเลิก");
-        go.setText("ค้นหา");
-        cancel.setOnClickListener(v -> closeCrop());
-        go.setOnClickListener(v -> {
-            Bitmap picked = crop.crop();
-            closeCrop();
-            searchImage(picked);
-        });
-        buttons.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        buttons.addView(go, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        layer.addView(buttons, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        cropLayer = layer;
-        ((ViewGroup) findViewById(android.R.id.content)).addView(layer,
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    }
-
-    private void closeCrop() {
-        if (cropLayer == null) return;
-        ((ViewGroup) cropLayer.getParent()).removeView(cropLayer);
-        cropLayer = null;
-    }
-
-    // Long-pressed image: fetch it ourselves (with the page's cookies) so the search gets the actual pixels,
-    // which also works for images the search engine can't download on its own.
-    private void searchImageUrl(String imageUrl, String referer) {
-        toast("กำลังโหลดรูป");
-        String ua = web.getSettings().getUserAgentString();
-        String cookie = CookieManager.getInstance().getCookie(imageUrl);
-        Group g = tabs.groupOf(cur);
-        new Thread(() -> {
-            try {
-                // redirects are followed by hand: HttpURLConnection would carry the cookies to whatever host comes next
-                URL at = new URL(imageUrl);
-                String send = cookie;
-                HttpURLConnection c;
-                for (int hop = 0; ; hop++) {
-                    c = (HttpURLConnection) at.openConnection();
-                    c.setInstanceFollowRedirects(false);
-                    c.setRequestProperty("User-Agent", ua);
-                    if (send != null) c.setRequestProperty("Cookie", send);
-                    if (referer != null) c.setRequestProperty("Referer", referer);
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(15000);
-                    String next = c.getResponseCode() / 100 == 3 ? c.getHeaderField("Location") : null;
-                    if (next == null) break;
-                    c.disconnect();
-                    URL to = new URL(at, next);
-                    if (hop >= 5 || !isWeb(Uri.parse(to.toString()))) throw new IOException("redirect");
-                    if (!to.getHost().equalsIgnoreCase(at.getHost())) send = null; // another host: go on without cookies
-                    at = to;
-                }
-                Bitmap b;
-                try (InputStream in = c.getInputStream()) {
-                    b = decodeScaled(readAll(in));
-                }
-                if (b == null) throw new IOException("not an image");
-                onUi(() -> searchImage(b));
-            } catch (IOException | RuntimeException e) {
-                onUi(() -> tabs.newTab("https://lens.google.com/uploadbyurl?url=" + Uri.encode(imageUrl), g, true));
-            }
-        }).start();
-    }
-
-    // The picture is shrunk and encoded on a worker thread; the choice opens once that is done.
-    private void searchImage(Bitmap b) {
-        new AlertDialog.Builder(this)
-                .setTitle("ค้นหาด้วย")
-                .setItems(new String[]{
-                        "Google Lens: ภาพที่ตรงกันเป๊ะ (หาที่มา)",
-                        "Google Lens: ภาพที่คล้ายกัน",
-                        "Bing: หน้าเว็บที่มีภาพนี้"}, (d, i) -> new Thread(() -> {
-                    String b64 = jpegBase64(b);
-                    runOnUiThread(() -> {
-                        if (isDestroyed()) return;
-                        if (i == 2) bingUpload(b64);
-                        else lensUpload(b64, i == 0);
-                    });
-                }).start())
-                .setNegativeButton("ยกเลิก", null)
-                .show();
-    }
-
-    private static String jpegBase64(Bitmap b) {
-        float scale = Math.min(1f, 1600f / Math.max(b.getWidth(), b.getHeight()));
-        if (scale < 1f) b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * scale), Math.round(b.getHeight() * scale), true);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        b.compress(Bitmap.CompressFormat.JPEG, 80, out);
-        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
-    }
-
-    // Uploads the picture to Lens the same way lens.google.com's own upload does: a multipart form with
-    // field encoded_image. Lens redirects to its visual matches (udm=26); exact mode swaps that for udm=48.
-    private void lensUpload(String b64, boolean exact) {
-        String html = "<!doctype html><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:24px'>"
-                + "กำลังส่งรูปไปค้นหา…<form id=f method=post enctype='multipart/form-data' "
-                + "action='https://lens.google.com/v3/upload?hl=th&st=" + System.currentTimeMillis() + "'>"
-                + "<input type=file name=encoded_image id=i hidden></form><script>"
-                + "var s=atob('" + b64 + "'),a=new Uint8Array(s.length);for(var k=0;k<s.length;k++)a[k]=s.charCodeAt(k);"
-                + "var t=new DataTransfer();t.items.add(new File([a],'image.jpg',{type:'image/jpeg'}));"
-                + "document.getElementById('i').files=t.files;document.getElementById('f').submit();</script>";
-        Tab t = tabs.newTab("about:blank", tabs.groupOf(cur), true);
-        if (exact) lensExact.add(t);
-        t.view.loadDataWithBaseURL("https://lens.google.com/", html, "text/html", "utf-8", null);
-    }
-
-    // Lens's redirect lands on visual matches; for exact mode reopen the same result on the exact-match tab.
-    private boolean lensExactTab(WebView view, String url) {
-        Tab t = tabs.tabOf.get(view);
-        if (!lensExact.contains(t) || url == null || !url.contains("udm=26")) return false;
-        Uri u = Uri.parse(url);
-        if (!isGoogle(u.getHost()) || !"/search".equals(u.getPath())) return false;
-        lensExact.remove(t);
-        view.post(() -> view.loadUrl(url.replace("udm=26", "udm=48")));
-        return true;
-    }
-
-    // Bing Visual Search takes the image as a base64 form field
-    private void bingUpload(String b64) {
-        tabs.newTab("about:blank", tabs.groupOf(cur), true).view.postUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload", ("imageBin=" + Uri.encode(b64)).getBytes());
-    }
-
-    // at most 20 MB, so a huge file or an endless download can't run the app out of memory
-    private static byte[] readAll(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        for (int n; (n = in.read(buf)) > 0; ) {
-            if (out.size() + n > 20 << 20) throw new IOException("image too big");
-            out.write(buf, 0, n);
-        }
-        return out.toByteArray();
-    }
-
-    // decodes at most ~2048px on the long side so huge images don't run out of memory
-    private static Bitmap decodeScaled(byte[] bytes) {
-        BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inJustDecodeBounds = true;
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
-        int sample = 1;
-        while (Math.max(o.outWidth, o.outHeight) / sample > 2048) sample *= 2;
-        BitmapFactory.Options real = new BitmapFactory.Options();
-        real.inSampleSize = sample;
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, real);
-    }
-
-    /** Page screenshot with a movable, resizable selection box (corners resize, inside moves, outside draws anew). */
-    static class CropView extends View {
-        final Bitmap src;
-        final RectF img = new RectF(), sel = new RectF();
-        final Paint shade = new Paint(), edge = new Paint(), knob = new Paint();
-        final float dp;
-        int drag; // 0-3 corner, 4 move, 5 new box
-        float lastX, lastY, startX, startY;
-
-        CropView(Context c, Bitmap src) {
-            super(c);
-            this.src = src;
-            dp = getResources().getDisplayMetrics().density;
-            shade.setColor(0x99000000);
-            edge.setColor(Color.WHITE);
-            edge.setStyle(Paint.Style.STROKE);
-            edge.setStrokeWidth(2 * dp);
-            knob.setColor(Color.WHITE);
-            knob.setAntiAlias(true);
-        }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            float s = Math.min((float) w / src.getWidth(), (float) h / src.getHeight());
-            float bw = src.getWidth() * s, bh = src.getHeight() * s;
-            img.set((w - bw) / 2, (h - bh) / 2, (w + bw) / 2, (h + bh) / 2);
-            sel.set(img);
-            sel.inset(img.width() * 0.2f, img.height() * 0.25f);
-        }
-
-        private float[][] corners() {
-            return new float[][]{{sel.left, sel.top}, {sel.right, sel.top}, {sel.left, sel.bottom}, {sel.right, sel.bottom}};
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            c.drawBitmap(src, null, img, null);
-            c.drawRect(img.left, img.top, img.right, sel.top, shade);
-            c.drawRect(img.left, sel.bottom, img.right, img.bottom, shade);
-            c.drawRect(img.left, sel.top, sel.left, sel.bottom, shade);
-            c.drawRect(sel.right, sel.top, img.right, sel.bottom, shade);
-            c.drawRect(sel, edge);
-            for (float[] p : corners()) c.drawCircle(p[0], p[1], 8 * dp, knob);
-        }
-
-        private static float clamp(float v, float lo, float hi) {
-            return Math.max(lo, Math.min(hi, v));
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            float x = clamp(e.getX(), img.left, img.right), y = clamp(e.getY(), img.top, img.bottom);
-            float min = 32 * dp;
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                drag = 5;
-                float[][] cs = corners();
-                for (int i = 0; i < 4; i++) {
-                    if (Math.hypot(cs[i][0] - x, cs[i][1] - y) < 32 * dp) {
-                        drag = i;
-                        break;
-                    }
-                }
-                if (drag == 5 && sel.contains(x, y)) drag = 4;
-                startX = lastX = x;
-                startY = lastY = y;
-            } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                if (drag == 4) {
-                    sel.offset(clamp(x - lastX, img.left - sel.left, img.right - sel.right),
-                            clamp(y - lastY, img.top - sel.top, img.bottom - sel.bottom));
-                } else if (drag == 5) {
-                    if (Math.abs(x - startX) > min && Math.abs(y - startY) > min)
-                        sel.set(Math.min(startX, x), Math.min(startY, y), Math.max(startX, x), Math.max(startY, y));
-                } else {
-                    if (drag == 0 || drag == 2) sel.left = Math.min(x, sel.right - min);
-                    else sel.right = Math.max(x, sel.left + min);
-                    if (drag == 0 || drag == 1) sel.top = Math.min(y, sel.bottom - min);
-                    else sel.bottom = Math.max(y, sel.top + min);
-                }
-                lastX = x;
-                lastY = y;
-                invalidate();
-            }
-            return true;
-        }
-
-        Bitmap crop() {
-            float s = src.getWidth() / img.width();
-            int l = Math.max(0, Math.round((sel.left - img.left) * s)), t = Math.max(0, Math.round((sel.top - img.top) * s));
-            int w = Math.max(1, Math.min(src.getWidth() - l, Math.round(sel.width() * s)));
-            int h = Math.max(1, Math.min(src.getHeight() - t, Math.round(sel.height() * s)));
-            return Bitmap.createBitmap(src, l, t, w, h);
-        }
     }
 
     // ---- menu ----
@@ -1308,7 +879,7 @@ public class MainActivity extends Activity {
         add(m, "ดาวน์โหลด", () -> startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)));
         add(m, "ค้นหาในหน้า", this::openFind);
         add(m, "แปลหน้านี้", this::chooseTranslate);
-        add(m, "ค้นหาด้วยรูป", this::chooseImageSearch);
+        add(m, "ค้นหาด้วยรูป", images::chooseImageSearch);
 
         Menu page = m.addSubMenu("หน้านี้ ›");
         add(page, "แชร์", this::share);
@@ -1331,7 +902,7 @@ public class MainActivity extends Activity {
 
         Menu settings = m.addSubMenu("ตั้งค่า ›");
         add(settings, "โหมดมืด", this::chooseDark);
-        add(settings, "ค้นหาภาพตอนดูวิดีโอ", this::chooseVideoSearch);
+        add(settings, "ค้นหาภาพตอนดูวิดีโอ", full::chooseVideoSearch);
         add(settings, "เช็กอัปเดต (build " + installedVersion() + ")", () -> checkUpdate(true));
         p.show();
     }
@@ -1695,36 +1266,10 @@ public class MainActivity extends Activity {
         prefs.edit().putString(key, a.toString()).apply();
     }
 
-    // ---- misc ----
-
-    void exitFullscreen() {
-        if (customView == null) return;
-        fullscreen.removeAllViews(); // the video and our search button
-        fullscreen.setVisibility(View.GONE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
-        customCallback.onCustomViewHidden();
-        customView = null;
-    }
-
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
-        if (req == REQ_IMAGE && result == RESULT_OK && data != null && data.getData() != null) {
-            Uri picked = data.getData();
-            new Thread(() -> { // a photo from the cloud may still have to download
-                Bitmap b = null;
-                try (InputStream in = getContentResolver().openInputStream(picked)) {
-                    if (in != null) b = decodeScaled(readAll(in));
-                } catch (IOException | RuntimeException ignored) {
-                }
-                Bitmap got = b;
-                runOnUiThread(() -> {
-                    if (isDestroyed()) return;
-                    if (got == null) toast("เปิดรูปนี้ไม่ได้");
-                    else searchImage(got);
-                });
-            }).start();
-        }
+        if (req == REQ_IMAGE && result == RESULT_OK && data != null && data.getData() != null) images.imagePicked(data.getData());
         if (req == REQ_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             fileCallback = null;
@@ -1734,8 +1279,8 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (picker.pickerBar != null) picker.stopPicker();
-        else if (cropLayer != null) closeCrop();
-        else if (customView != null) exitFullscreen();
+        else if (images.cropLayer != null) images.closeCrop();
+        else if (full.customView != null) full.exitFullscreen();
         else if (switcher.groupOverlay.getVisibility() == View.VISIBLE) switcher.closeGroupSheet();
         else if (switcher.selecting) switcher.setSelecting(false);
         else if (switcher.panel.getVisibility() == View.VISIBLE) switcher.hideSwitcher();

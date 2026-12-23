@@ -151,7 +151,7 @@ final class Tabs {
 
     void select(Tab t) {
         if (t != act.cur) { // fullscreen video and the ad picker belong to the tab being left
-            act.exitFullscreen();
+            act.full.exitFullscreen();
             act.picker.stopPicker();
         }
         if (act.cur != null && act.cur != t && allTabs().contains(act.cur)) act.switcher.snapshot(act.cur);
@@ -189,7 +189,7 @@ final class Tabs {
             if (g.tabs.isEmpty()) entries.remove(g);
         } else entries.remove(t);
         act.switcher.thumbs.remove(t.id);
-        act.lensExact.remove(t);
+        act.images.lensExact.remove(t);
         openedFrom.remove(t);
         openedFrom.values().removeIf(o -> o == t); // tabs it opened become kept tabs, since back can't return to it
         act.switcher.selected.remove(t);
@@ -235,7 +235,7 @@ final class Tabs {
         act.switcher.thumbs.clear();
         act.switcher.selected.clear();
         openedFrom.clear();
-        act.lensExact.clear();
+        act.images.lensExact.clear();
         act.life.recent.clear();
         act.life.busy.clear();
         act.life.loadQueue.clear();
